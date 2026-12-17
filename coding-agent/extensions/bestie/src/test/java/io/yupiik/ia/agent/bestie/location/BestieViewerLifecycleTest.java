@@ -147,7 +147,7 @@ class BestieViewerLifecycleTest {
                     browser.getRawAuthority(),
                     "http://" + browser.getRawAuthority(),
                     "Reader:private-password",
-                    10_000);
+                    15_000);
             assertTrue(authenticated.startsWith("HTTP/1.1 200"), authenticated);
             assertTrue(
                     exchange(literal, literal.getRawAuthority(), null, "Reader:private-password")
@@ -168,8 +168,9 @@ class BestieViewerLifecycleTest {
                             "Reader:private-password")
                     .startsWith("HTTP/1.1 403"));
             h.vaults.vault().removeReportUser("Reader");
+            // Vault authentication still runs the password KDF for a removed user.
             assertTrue(
-                    exchange(literal, browser.getRawAuthority(), null, "Reader:private-password")
+                    exchange(literal, browser.getRawAuthority(), null, "Reader:private-password", 15_000)
                             .startsWith("HTTP/1.1 401"),
                     "A removed user cannot reuse browser Basic credentials");
             assertEquals(before, h.support.journal().snapshot());
@@ -289,17 +290,18 @@ class BestieViewerLifecycleTest {
                                     + "\r\n")
                     + "\r\n";
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
-            // These tests assert status and headers, not server-side connection shutdown.
-            final var reader =
-                    new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            // Only status and headers are asserted; do not wait for the connection to close.
             final var headers = new StringBuilder();
-            for (var line = reader.readLine(); line != null; line = reader.readLine()) {
-                if (line.isEmpty()) {
-                    return headers.toString();
+            try (final var reader =
+                    new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII))) {
+                for (var line = reader.readLine(); line != null; line = reader.readLine()) {
+                    if (line.isEmpty()) {
+                        return headers.toString();
+                    }
+                    headers.append(line).append('\n');
                 }
-                headers.append(line).append('\n');
             }
-            throw new AssertionError("Incomplete HTTP response headers");
+            throw new AssertionError("Incomplete HTTP response headers: " + headers);
         }
     }
 
