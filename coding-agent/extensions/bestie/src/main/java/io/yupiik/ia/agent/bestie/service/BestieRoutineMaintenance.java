@@ -132,6 +132,13 @@ public final class BestieRoutineMaintenance implements Runnable {
             swept = before;
             sweptAge = age;
             deadline = next;
+        } catch (final BestieJournal.JournalException failure) {
+            if (!"stale-revision".equals(failure.code())) {
+                throw failure;
+            }
+            // A concurrent journal writer invalidated this pass. Keep the revision fence
+            // and retry from a fresh snapshot on the next tick without stopping dispatch.
+            deadline = Instant.MIN;
         } finally {
             lock.unlock();
         }

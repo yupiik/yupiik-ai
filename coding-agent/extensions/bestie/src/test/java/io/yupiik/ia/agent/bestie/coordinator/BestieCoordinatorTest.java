@@ -1323,16 +1323,20 @@ class BestieCoordinatorTest {
                             Map.of("checkpoint", fixture.equals("oversized-checkpoint") ? "x".repeat(65537) : ""),
                             true,
                             true);
-                    assertFalse(
-                            attempt.send(
-                                            WorkerProtocol.Operation.COMPLETE,
-                                            h.journal.snapshot().revision(),
-                                            completion,
-                                            null)
-                                    .allowed(),
-                            fixture);
-                    assertEquals(
-                            "invalid-completion", h.coordinator.task(run.id()).reason(), fixture);
+                    final var rejected = attempt.send(
+                            WorkerProtocol.Operation.COMPLETE,
+                            h.journal.snapshot().revision(),
+                            completion,
+                            null);
+                    assertFalse(rejected.allowed(), fixture);
+                    assertNull(rejected.leaseUntil(), fixture);
+                    final var held = h.coordinator.task(run.id());
+                    assertEquals(RunStatus.RECONCILIATION_REQUIRED, held.status(), fixture);
+                    assertEquals("invalid-completion", held.reason(), fixture);
+                    assertTrue(held.claimsHeld(), fixture);
+                    assertNull(h.coordinator.outcome(run.id()), fixture);
+                    h.coordinator.tick();
+                    assertEquals(held, h.coordinator.task(run.id()), fixture);
                     attempt.qualifiedExit(1, true);
                 }
                 h.coordinator.tick();

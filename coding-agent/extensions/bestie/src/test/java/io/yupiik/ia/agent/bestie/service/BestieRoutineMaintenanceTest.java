@@ -120,6 +120,32 @@ class BestieRoutineMaintenanceTest {
     }
 
     @Test
+    void staleRetentionPassDoesNotStopTheControllerAndIsRetried(@TempDir final Path directory) {
+        try (final var support = new ArtifactTestSupport(directory)) {
+            final var calls = new AtomicInteger();
+            final var journal = support.journal();
+            final var maintenance = new BestieRoutineMaintenance(
+                    journal,
+                    support.reports(directory.resolve("bestie"), ArtifactTestSupport.budget()),
+                    new BestieRunRetention(journal, support.mapper(), support.clock(), 1000),
+                    sessions(support, directory),
+                    foreground(support, directory),
+                    support.clock(),
+                    () -> {
+                        if (calls.getAndIncrement() == 0) {
+                            throw new BestieJournal.JournalException("stale-revision", "Retention inputs changed");
+                        }
+                        return RetentionRules.defaults();
+                    });
+            maintenance.run();
+            assertEquals(Instant.MIN, maintenance.nextDeadline());
+            maintenance.run();
+            assertEquals(2, calls.get());
+            assertTrue(maintenance.nextDeadline().isAfter(support.clock().instant()));
+        }
+    }
+
+    @Test
     void emptySessionSweepReobservesCandidatesFromAnotherWriterAfterTheThrottle(@TempDir final Path directory) {
         try (final var support = new ArtifactTestSupport(directory)) {
             final var holds = new AtomicInteger();
