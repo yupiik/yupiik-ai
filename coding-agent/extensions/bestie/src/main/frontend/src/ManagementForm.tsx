@@ -3,7 +3,7 @@ import { ReferencePicker, ReferenceMultiPicker, type ChoiceStatus } from './Refe
 import { read, readTaskChoices, type Page, type Row } from './management';
 import { KnowledgeForm } from './KnowledgeForm';
 import { TaskDetailFields } from './TaskDetailFields';
-import { AutomationScheduleField, changeAutomationTrigger } from './AutomationScheduleField';
+import { AutomationScheduleField, changeAutomationTrigger, isTriggerKind, TRIGGER_KINDS } from './AutomationScheduleField';
 import { AutomationActionFields, hasUnsafeAutomationNumber } from './AutomationActionFields';
 import { TimezoneChooser } from './TimezoneChooser';
 import { RunInputForm } from './RunInputForm';
@@ -13,7 +13,7 @@ import specs from '../../resources/META-INF/bestie/form-spec.json';
 enum FieldType { TEXT = 'TEXT', MULTILINE = 'MULTILINE', CHOICE = 'CHOICE', BOOLEAN = 'BOOLEAN', TEXT_LIST = 'TEXT_LIST', CHOICE_LIST = 'CHOICE_LIST', TIMEZONE = 'TIMEZONE' }
 type FieldSpec = {
   id: string; label: string; type: string;
-  options?: string[]; when?: string[]; help?: string; choiceKey?: string;
+  options?: readonly string[]; when?: string[]; help?: string; choiceKey?: string;
 };
 const taskFields: FieldSpec[] = specs.tasks.fields;
 const automationFields: FieldSpec[] = specs.automations.fields;
@@ -152,9 +152,13 @@ export function ManagementForm({ page, action, text, setText, rowFields, discove
     {structured && definitionEditor && page === 'automations' && <fieldset><legend>{specs.automations.title}</legend>
       <div className="bestie-form-fields">
       {automationFields.filter(field => !field.id.startsWith('action.') && (!field.when || field.when.includes(String(trigger.type)))).map(field => {
+        if (field.id === 'trigger.type') {
+          return <StructuredField key={field.id} field={{ ...field, options: TRIGGER_KINDS }} value={trigger.type} change={value => {
+            if (value === '' || isTriggerKind(value)) { update('trigger', changeAutomationTrigger(trigger, value)); }
+          }} />;
+        }
         const change = (value: unknown) => {
-          if (field.id === 'trigger.type') { update('trigger', changeAutomationTrigger(trigger, String(value))); }
-          else if (field.id === 'trigger.weekdays' && Array.isArray(value) && !value.length) {
+          if (field.id === 'trigger.weekdays' && Array.isArray(value) && !value.length) {
             setText(JSON.stringify({ ...envelope, definition: writeField(definition, field.id, undefined) }, null, 2));
           }
           else { setText(JSON.stringify({ ...envelope, definition: writeField(definition, field.id, value) }, null, 2)); }
