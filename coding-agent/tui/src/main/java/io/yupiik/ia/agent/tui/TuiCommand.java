@@ -5807,7 +5807,8 @@ public class TuiCommand implements Runnable {
             int width,
             Palette palette,
             MarkdownStyles styles,
-            String headerLabel) {}
+            String headerLabel,
+            String childName) {}
 
     private record CachedTurnUnit(ContentPart part, long weight, long frame) {}
 
@@ -5826,6 +5827,15 @@ public class TuiCommand implements Runnable {
      * entirely so a giant tool capture never pins a multi-megabyte widget.</p>
      */
     private ContentPart regionUnit(final String kind, final String text, final int width, final UiState state) {
+        return regionUnit(kind, text, width, state, null);
+    }
+
+    private ContentPart regionUnit(
+            final String kind,
+            final String text,
+            final int width,
+            final UiState state,
+            final InlineSubagents.Section child) {
         if (text == null || text.isEmpty()) {
             return ContentPart.EMPTY;
         }
@@ -5834,7 +5844,7 @@ public class TuiCommand implements Runnable {
             final var rows = new ArrayList<String>();
             final var before = state.lastCodeBlock;
             state.lastCodeBlock = null;
-            appendChunks(chunks, text, width, state, rows);
+            appendChunks(chunks, text, width, state, rows, child);
             final var code = state.lastCodeBlock;
             if (code == null) {
                 state.lastCodeBlock = before;
@@ -5875,7 +5885,6 @@ public class TuiCommand implements Runnable {
         switch (kind) {
             case "thought" -> addThoughtChunk(local, thoughtLines(text, width), rows);
             case "log" -> addMarkdownChunk(local, logLines(text, width), rows);
-            case "prose" -> appendChunks(local, text, width, state, rows);
             default -> throw new IllegalArgumentException("unknown region kind: " + kind);
         }
         final var lastCodeBlock = state.lastCodeBlock;
@@ -5977,7 +5986,8 @@ public class TuiCommand implements Runnable {
         return layoutContent(md, width, state, List.of());
     }
 
-    private record ScopedRegion(String childId, ConversationTranscript.Region region) {}
+    // A null region starts a child scope and, if needed, draws its fallback label.
+    private record ScopedRegion(InlineSubagents.Section child, ConversationTranscript.Region region, boolean fallback) {}
 
     private ContentResult layoutContent(
             final String md, final int width, final UiState state, final List<InlineSubagents.Section> children) {
@@ -6044,12 +6054,23 @@ public class TuiCommand implements Runnable {
         };
         final var regions = new ArrayList<ScopedRegion>();
         TuiTranscriptModel.displayRegions(md, state.showThinking)
-                .forEach(region -> regions.add(new ScopedRegion(null, region)));
+                .forEach(region -> regions.add(new ScopedRegion(null, region, false)));
         for (final var child : children) {
-            regions.add(new ScopedRegion(
-                    child.id(), new ConversationTranscript.Region(child.heading(), false, false, false)));
-            TuiTranscriptModel.displayRegions(child.markdown(), state.showThinking)
-                    .forEach(region -> regions.add(new ScopedRegion(child.id(), region)));
+            final var visible = TuiTranscriptModel.displayRegions(child.markdown(), state.showThinking).stream()
+                    .filter(region -> !region.text().isBlank())
+                    .filter(region -> !region.tool() || state.showToolActions != ToolOutputVisibility.HIDDEN)
+                    .toList();
+            if (visible.isEmpty()) {
+                continue;
+            }
+            // Tool/thinking-only captures have no answer header to carry the name yet.
+            final var hasAnswer = visible.stream().anyMatch(region -> !region.thought()
+                    && !region.tool()
+                    && !region.log()
+                    && (region.text().contains(ConversationTranscript.ASSISTANT_TURN_BEGIN + '\n')
+                            || region.text().contains(ConversationTranscript.ASSISTANT_REPORT_BEGIN + '\n')));
+            regions.add(new ScopedRegion(child, null, !hasAnswer));
+            visible.forEach(region -> regions.add(new ScopedRegion(child, region, false)));
         }
         final var toolSources = new HashSet<String>();
         if (state.toolOverlay != null) {
@@ -6060,7 +6081,9 @@ public class TuiCommand implements Runnable {
         // switched-away history must not accumulate in the cache.
         final var sources = new HashSet<String>();
         for (final var scoped : regions) {
-            sources.add(scoped.region().text());
+            if (scoped.region() != null) {
+                sources.add(scoped.region().text());
+            }
         }
         regionUnitCache.keySet().removeIf(k -> !sources.contains(k.text()));
         regionUnitCacheWeight = regionUnitCache.entrySet().stream()
@@ -6069,7 +6092,14 @@ public class TuiCommand implements Runnable {
         state.lastCodeBlock = null;
         for (final var scoped : regions) {
             final var region = scoped.region();
-            if (region.thought()) {
+            final var child = scoped.child();
+            if (region == null) {
+                flushRuns.run();
+                if (scoped.fallback()) {
+                    final var header = Line.from(outputBar()).append(turnHeader(false, contentWidth, child.name()));
+                    addMarkdownChunk(local, List.of(header), List.of(SelectionState.RowKind.HEADER), localRows);
+                }
+            } else if (region.thought()) {
                 flushRuns.run();
                 if (!state.showThinking) {
                     continue;
@@ -6078,9 +6108,9 @@ public class TuiCommand implements Runnable {
                 appendPart(local, localRows, part);
             } else if (region.tool()) {
                 final var source = ToolCard.parse(region.text());
-                final var parsed = scoped.childId() == null
+                final var parsed = child == null
                         ? source
-                        : source.withOrdinal(state.inlineSubagents.displayOrdinal(scoped.childId(), source.ordinal()));
+                        : source.withOrdinal(state.inlineSubagents.displayOrdinal(child.id(), source.ordinal()));
                 toolSources.add(parsed.output());
                 if (parsed.running()) {
                     final var full = toolOutput(state, parsed.ordinal());
@@ -6099,7 +6129,7 @@ public class TuiCommand implements Runnable {
                 appendPart(local, localRows, part);
             } else if (!region.text().isBlank()) {
                 flushRuns.run();
-                final var part = regionUnit("prose", region.text(), contentWidth, state);
+                final var part = regionUnit("prose", region.text(), contentWidth, state, child);
                 appendPart(local, localRows, part);
             }
         }
@@ -6458,7 +6488,8 @@ public class TuiCommand implements Runnable {
             final String md,
             final int width,
             final UiState state,
-            final List<String> rows) {
+            final List<String> rows,
+            final InlineSubagents.Section child) {
         var anySegment = false;
         for (final var seg : syntaxHighlighter.split(md)) {
             if (anySegment && !rows.isEmpty()) {
@@ -6468,11 +6499,14 @@ public class TuiCommand implements Runnable {
             }
             if (seg.type() == SyntaxHighlighter.Segment.Type.TEXT) {
                 for (final var turn : TuiTranscriptModel.splitTurns(
-                        seg.text(), state.model.userMarker(), state.model.assistantMarker())) {
+                        seg.text(),
+                        child == null ? state.model.userMarker() : child.userMarker(),
+                        child == null ? state.model.assistantMarker() : null)) {
                     if (turn.text().isBlank()) {
                         continue;
                     }
-                    appendPart(out, rows, turnUnit(turn, width, state));
+                    final var childName = child != null && turn.labelled() && !turn.user() ? child.name() : null;
+                    appendPart(out, rows, turnUnit(turn, width, state, childName));
                     anySegment = true;
                 }
             } else {
@@ -6512,14 +6546,15 @@ public class TuiCommand implements Runnable {
         addMarkdownChunk(out, lines, null, rows);
     }
 
-    private ContentPart turnUnit(final TuiTranscriptModel.TurnSegment turn, final int width, final UiState state) {
+    private ContentPart turnUnit(
+            final TuiTranscriptModel.TurnSegment turn, final int width, final UiState state, final String childName) {
         final var roleMarkdown = turn.user() ? userMarkdownStyles : assistantMarkdownStyles;
         final var headerLabel = !turn.labelled()
                 ? ""
                 : turn.label() == null || turn.label().isBlank()
                         ? (turn.user() ? state.model.userLabel() : state.model.assistantLabel())
                         : turn.label();
-        final var key = new TurnUnitKey(turn, width, palette, roleMarkdown, headerLabel);
+        final var key = new TurnUnitKey(turn, width, palette, roleMarkdown, headerLabel, childName);
         state.contentLayout.liveTurns.add(key);
         final var laidOut = state.contentLayout.turns.get(key);
         if (laidOut != null) {
@@ -6549,7 +6584,8 @@ public class TuiCommand implements Runnable {
                 final var prefix = turnUnit(
                         new TuiTranscriptModel.TurnSegment(prefixText, turn.user(), turn.labelled(), turn.label()),
                         width,
-                        state);
+                        state,
+                        childName);
                 final var suffix = body.substring(safe);
                 final var rendered = transcriptRenderer.renderIndependent(suffix, width, Style.EMPTY, roleMarkdown);
                 final var bar = turn.user() ? userBar() : outputBar();
@@ -6583,7 +6619,7 @@ public class TuiCommand implements Runnable {
         final var lines = new ArrayList<>(withBar(rendered.lines(), bar));
         final var kinds = new ArrayList<>(rendered.kinds());
         if (turn.labelled()) {
-            lines.add(0, Line.from(bar).append(turnHeader(turn.user(), width, headerLabel)));
+            lines.add(0, Line.from(bar).append(turnHeader(turn.user(), width, headerLabel, childName)));
             kinds.add(0, SelectionState.RowKind.HEADER);
             lines.add(0, Line.from(bar));
             kinds.add(0, SelectionState.RowKind.HARD);
@@ -7293,11 +7329,24 @@ public class TuiCommand implements Runnable {
      * @param label the speaker label to display, e.g. {@code [10:11:26] rmannibucau}
      */
     private Line turnHeader(final boolean user, final int width, final String label) {
+        return turnHeader(user, width, label, null);
+    }
+
+    private Line turnHeader(final boolean user, final int width, final String label, final String childName) {
         final var color = user ? palette.primary() : palette.accent();
         final var head = (palette.mono() ? glyphs.roleMark(user) + " " : "") + label;
+        final var suffixWidth = childName == null ? 0 : " - ".length() + childName.length();
         // the rule fills whatever the label left, never overflowing the panel
-        final var rule = glyphs.rule().repeat(Math.max(0, width - head.length() - 1));
-        return Line.from(Span.styled(head, palette.bold(color)), Span.styled(" " + rule, palette.style(color)));
+        final var rule = glyphs.rule().repeat(Math.max(0, width - head.length() - suffixWidth - 1));
+        final var heading = Span.styled(head, palette.bold(color));
+        final var tail = Span.styled(" " + rule, palette.style(color));
+        return childName == null
+                ? Line.from(heading, tail)
+                : Line.from(
+                        heading,
+                        Span.styled(" - ", palette.style(color)),
+                        Span.styled(childName, palette.bold(palette.accent())),
+                        tail);
     }
 
     private List<Line> withBar(final List<Line> lines, final Span bar) {
@@ -8305,12 +8354,12 @@ public class TuiCommand implements Runnable {
                 continue;
             }
             final var name = child.name() == null || child.name().isBlank() ? child.id() : child.name();
+            final var captured = subagentRegistry.transcriptOf(child.id());
             sections.add(new InlineSubagents.Section(
                     child.id(),
-                    "### Subagent: " + name.replace('\n', ' ').replace('\r', ' '),
-                    subagentRegistry
-                            .transcriptOf(child.id())
-                            .liveMarkdown(RUNNING_TOOL_MARKER, "", state.showThinking)));
+                    name.replace('\n', ' ').replace('\r', ' '),
+                    captured.userMarker(),
+                    captured.liveMarkdown(RUNNING_TOOL_MARKER, "", state.showThinking)));
         }
         state.inlineSubagents.retain(ids);
         return List.copyOf(sections);

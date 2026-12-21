@@ -8292,7 +8292,8 @@ class TuiCommandRenderTest {
 
             tuiRef.get().dispatch(new PasteEvent("/subagent-output inline"));
             tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
-            awaitText("Subagent: worker");
+            awaitText("Assistant - worker");
+            awaitNoText("Subagent: worker");
             awaitNoText("Subagents:");
             awaitText("actual recent child output");
             shellRegistry.onEvent(
@@ -8336,6 +8337,73 @@ class TuiCommandRenderTest {
             tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
             awaitText("full transcript");
             awaitText("actual recent child output");
+            quit();
+        }
+
+        @Test
+        void inlineChildNameMovesFromFallbackToLiteralSpeakerSuffix() throws Exception {
+            final var clock = new MutableClock(90_000);
+            final var registry = new SubagentRegistry(
+                    tuiConfig,
+                    new ProviderManager(tuiConfig, formatMapper),
+                    new SpeakerLabels(List.of(new FormatDatePromptHelper(clock)), tuiConfig, null));
+            final var shellRegistry = testRegistry(registry);
+            final var command = command(
+                    shellRegistry,
+                    stubAgentLoop(),
+                    true,
+                    newUsageTracker(),
+                    new TodoStore(tuiConfig, formatMapper),
+                    clock,
+                    registry);
+            uiThread = new Thread(command, "tui-inline-child-header-test");
+            uiThread.setDaemon(true);
+            uiThread.start();
+            awaitTui();
+            awaitText("yca coding agent");
+
+            final var sessionId = sid(shellRegistry);
+            final var name = "worker *literal*";
+            final var child = registry.start(sessionId, "task", name).orElseThrow();
+            registry.transcriptOf(child.id()).startUserTurn("child prompt");
+            registry.setTranscriptIdentity(child.id(), "child-provider", "child-model");
+            tuiRef.get().dispatch(new PasteEvent("/subagent-output inline"));
+            tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
+
+            shellRegistry.onEvent(new AgentEvent.ToolStarted(
+                    "test_tool", "{}", 1L, sessionId, child.id(), name, eventWorkdir));
+            awaitText("test_tool");
+            awaitText(name);
+            shellRegistry.onEvent(new AgentEvent.ToolFinished(
+                    "test_tool", "tool result", true, sessionId, child.id(), name, eventWorkdir));
+            shellRegistry.onEvent(
+                    new AgentEvent.FeedbackStarted("thinking", 1_000L, sessionId, child.id(), name, eventWorkdir));
+            shellRegistry.onEvent(new AgentEvent.ThinkingDelta("child reasoning", sessionId, child.id(), name, eventWorkdir));
+            awaitText("child reasoning");
+            assertEquals(1, backend.text().lines().filter(line -> line.contains(name)).count());
+
+            shellRegistry.onEvent(
+                    new AgentEvent.FeedbackStarted("text", 2_000L, sessionId, child.id(), name, eventWorkdir));
+            shellRegistry.onEvent(new AgentEvent.TextDelta("child answer", sessionId, child.id(), name, eventWorkdir));
+            final var label = "kid [00:00:02] child-provider/child-model";
+            final var header = label + " - " + name;
+            awaitText(header);
+            awaitText("child answer");
+            awaitNoText("Subagent:");
+            assertEquals(1, backend.text().lines().filter(line -> line.contains(name)).count());
+            final var accent = Color.hex("#9d7cd8").toRgb();
+            final var row = rowOf(header);
+            final var column = columnOfLineContaining(header);
+            assertEquals(accent, backend.fg(column, row).orElseThrow().toRgb());
+            assertEquals(accent, backend.fg(column + label.length() + 3, row).orElseThrow().toRgb());
+
+            tuiRef.get().dispatch(new PasteEvent("/subagent-output separate"));
+            tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
+            awaitNoText(header);
+            tuiRef.get().dispatch(new PasteEvent("/subagents " + child.id()));
+            tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
+            awaitText(label);
+            awaitNoText(header);
             quit();
         }
 

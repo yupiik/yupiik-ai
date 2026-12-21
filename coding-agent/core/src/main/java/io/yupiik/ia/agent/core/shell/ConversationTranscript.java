@@ -117,8 +117,12 @@ public class ConversationTranscript {
     }
 
     private String feedbackMarker() {
-        return feedbackLabel == null ? assistantMarker() : "**" + feedbackLabel + "**";
+        final var marker = feedbackLabel == null ? assistantMarker() : "**" + feedbackLabel + "**";
+        return captureSubagentEvents ? ASSISTANT_TURN_BEGIN + '\n' + marker : marker;
     }
+    /** A captured child answer can have a different speaker label at every turn. */
+    public static final String ASSISTANT_TURN_BEGIN = "<!-- yca:assistant-turn -->";
+
 
     /** Display-only role boundary for report headers whose child label differs from the parent. */
     public static final String ASSISTANT_REPORT_BEGIN = "<!-- yca:assistant-report -->";
@@ -254,6 +258,7 @@ public class ConversationTranscript {
     private long markdownVersion = -1;
     private String markdownSpinner;
     private String markdownCache;
+    private String plainMarkdownCache;
     /** Scrubbed durable head + the {@link #transcriptVersion} it was built from, see {@link #markdown}. */
     private long scrubbedHeadVersion = -1;
 
@@ -1239,11 +1244,23 @@ public class ConversationTranscript {
     }
 
     public synchronized String markdown(final String spinner, final String fallback) {
+        final var markdown = markdownWithTurnMarkers(spinner, fallback);
+        if (!captureSubagentEvents) {
+            return markdown;
+        }
+        if (plainMarkdownCache == null) {
+            plainMarkdownCache = markdown.replace(ASSISTANT_TURN_BEGIN + '\n', "");
+        }
+        return plainMarkdownCache;
+    }
+
+    private String markdownWithTurnMarkers(final String spinner, final String fallback) {
         // hot path: nothing changed since the last build -> reuse the cached string
         // instead of re-concatenating the whole transcript on every render tick
         if (markdownCache != null && markdownVersion == contentVersion && Objects.equals(markdownSpinner, spinner)) {
             return markdownCache;
         }
+        plainMarkdownCache = null;
         // The durable transcript was already scrubbed on each write (flushPending, TurnDone,
         // flushThinking, ToolFinished, Notice... see touchTranscript() sites), so the scrub is
         // idempotent for it. The result is cached against transcriptVersion, which only bumps on
@@ -1319,9 +1336,9 @@ public class ConversationTranscript {
         return result;
     }
 
-    /** A single capture's coherent live display, including thought from the same revision when requested. */
+    /** Coherent live display with child turn boundaries and, when requested, thoughts from the same revision. */
     public synchronized String liveMarkdown(final String spinner, final String fallback, final boolean showThinking) {
-        final var markdown = markdown(spinner, fallback);
+        final var markdown = markdownWithTurnMarkers(spinner, fallback);
         final var thought = showThinking ? thinkingText().stripLeading() : "";
         if (thought.isEmpty()) {
             return markdown;

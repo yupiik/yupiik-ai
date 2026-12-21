@@ -179,7 +179,9 @@ public class TuiTranscriptModel extends ConversationTranscript {
         for (var i = 0; i < lines.length; i++) {
             final var speaker = lines[i].strip();
             final var report = i > 0
-                    && ConversationTranscript.ASSISTANT_REPORT_BEGIN.equals(lines[i - 1].strip())
+                    && (ConversationTranscript.ASSISTANT_REPORT_BEGIN.equals(lines[i - 1].strip())
+                            || (assistantMarker == null
+                                    && ConversationTranscript.ASSISTANT_TURN_BEGIN.equals(lines[i - 1].strip())))
                     && speaker.startsWith("**")
                     && speaker.endsWith("**");
             final var isUser = !report && markerMatches(speaker, userMarker);
