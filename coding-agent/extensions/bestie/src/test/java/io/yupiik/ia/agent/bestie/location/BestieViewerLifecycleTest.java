@@ -48,6 +48,9 @@ class BestieViewerLifecycleTest {
     void daemonSessionsRevokeOnLogoutAndRoleChangesEvenWithManagementDisabled() throws Exception {
         try (final var h = new Harness("{\"enabled\":true,\"port\":0}", true);
                 final var client = HttpClient.newHttpClient()) {
+            Files.writeString(directory.resolve("overlay.json"), """
+                    {"bestie":{"jwt":{"stateless":false}}}
+                    """);
             h.viewer.startDaemon();
             final var origin = h.viewer.origin();
             final var vault = h.vaults.vault();

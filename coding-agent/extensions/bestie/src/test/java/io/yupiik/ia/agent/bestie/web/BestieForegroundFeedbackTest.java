@@ -8,6 +8,7 @@ package io.yupiik.ia.agent.bestie.web;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.core.question.Question;
 import java.time.Clock;
 import java.util.List;
@@ -59,7 +60,10 @@ class BestieForegroundFeedbackTest {
 
     @Test
     void revocationDeniesAndReleasesWaiterWithoutBrowserPolling() throws Exception {
-        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+        try (final var credentials = new BestieAccessCapabilities(
+                        Clock.systemUTC(),
+                        Set.of("manage"),
+                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
                 final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var shell = new BestieForegroundShell(() -> credentials.permits(token, "manage"));
