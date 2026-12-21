@@ -153,8 +153,10 @@ it('opens a recorded schedule blocker without invoking run control', async () =>
     const url = String(input);
     requested.push(url);
     const view = { revision: '7', status: 'available', message: '', actions: [] };
-    return Response.json({ ...view, rows: url.endsWith('/automations') ? [{
+    return Response.json({ ...view, rows: /\/automations(?:\/daily-task)?$/.test(url) ? [{
       id: 'daily-task', revision: 'schedule-7', title: 'Daily task', actions: [], fields: {
+        triggerDetails: { type: 'daily', time: '10:00', timezone: 'UTC', weekdays: ['MON', 'WED'] },
+        scheduleForecast: { status: 'calculated', nextInstant: '2026-12-02T10:00:00Z' },
         enabled: true, scheduleObservation: { status: 'last-recorded', pendingOccurrence: 'occ-1',
           pendingInstant: '2026-12-01T10:00:00Z', coalesced: true,
           blockedBy: [{ runId: 'blocking-run', generation: 4, status: 'reconciliation-required' }],
@@ -165,6 +167,15 @@ it('opens a recorded schedule blocker without invoking run control', async () =>
     } }] });
   }) as typeof fetch);
   await act(async () => root.render(<ManagementPage page="automations" />)); await flush();
+  const checkSummary = () => {
+    const summary = container.querySelector('[aria-label="Automation schedule summary"]')!;
+    expect(summary.textContent).toContain('MON, WED');
+    expect(summary.textContent).toContain('Next scheduled occurrence');
+    expect(summary.querySelector('time')?.getAttribute('datetime')).toBe('2026-12-02T10:00:00.000Z');
+  };
+  checkSummary();
+  await click('Inspect automation'); await flush();
+  checkSummary();
   const schedule = container.querySelector('[aria-label="Recorded schedule state"]')!;
   expect(schedule.textContent).toContain('occ-1');
   expect(schedule.textContent).toContain('generation 4');

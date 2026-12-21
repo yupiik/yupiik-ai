@@ -715,6 +715,27 @@ it('edits trigger-specific fields without schedule activation on inspection or e
   expect((commands[0].input.definition as Record<string, unknown>).trigger).not.toHaveProperty('weekdays');
 });
 
+it('keeps schedule summary fields out of duplicated automation definitions', async () => {
+  const view = projection('automations');
+  const definition = { enabled: false, trigger: { type: 'cron', expression: '30 8 * * *', timezone: 'UTC' },
+    action: { type: 'agent-task', task: 'review' } };
+  view.rows[0].fields = { ...definition, triggerDetails: definition.trigger,
+    scheduleForecast: { status: 'disabled' }, scheduleObservation: { status: 'unavailable' }, taskPermitsIndependentRuns: false };
+  configureWebTransport((async (url, init) => {
+    expect(String(url)).not.toContain('/draft');
+    expect(init?.method).not.toBe('POST');
+    return Response.json(view);
+  }) as typeof fetch);
+  await mount('automations');
+  const facts = container.querySelector('[aria-label="Automation schedule summary"]')!;
+  expect(facts.textContent).toContain('30 8 * * *');
+  expect(facts.textContent).toContain('Next scheduled occurrenceDisabled');
+  const more = [...container.querySelectorAll('summary')].find(summary => summary.textContent === 'More definition actions')!;
+  await act(async () => { more.click(); });
+  await click('Duplicate with new identity');
+  expect(definitionDraft()).toEqual(definition);
+});
+
 it.each(['RESUME', 'RECONCILE'])('sends %s only when advertised and explicitly authorized with exact generation', async id => {
   const commands: Command[] = [];
   const view = projection('runs', [{ ...action(id), destructive: id === 'RECONCILE' }]);

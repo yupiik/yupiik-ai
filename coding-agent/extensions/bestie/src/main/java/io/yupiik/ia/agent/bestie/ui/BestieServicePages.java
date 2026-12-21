@@ -21,10 +21,15 @@ import io.yupiik.ia.agent.bestie.management.BestieDefinitions;
 import io.yupiik.ia.agent.bestie.management.BestieRuns;
 import io.yupiik.ia.agent.bestie.report.ReportHttpService;
 import io.yupiik.ia.agent.bestie.report.ReportService;
+import io.yupiik.ia.agent.bestie.schedule.AutomationDefinition.Trigger;
+import io.yupiik.ia.agent.bestie.schedule.ScheduleCalculator;
 import io.yupiik.ia.agent.bestie.service.DiagnosticService;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.bestie.task.TaskDefinition;
 import io.yupiik.ia.agent.bestie.task.TaskFailure;
+import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,10 +43,17 @@ import java.util.function.Supplier;
 public final class BestieServicePages {
     private final JsonMapper mapper;
     private final BestieJournal journal;
+    private final Clock clock;
+    private final ScheduleCalculator calculator = new ScheduleCalculator();
 
     public BestieServicePages(final JsonMapper mapper, final BestieJournal journal) {
+        this(mapper, journal, Clock.systemUTC());
+    }
+
+    public BestieServicePages(final JsonMapper mapper, final BestieJournal journal, final Clock clock) {
         this.mapper = mapper;
         this.journal = journal;
+        this.clock = clock;
     }
 
     /** Persisted observations are not a live coordinator connection or evidence of termination. */
@@ -116,6 +128,7 @@ public final class BestieServicePages {
                                         List.of())));
                     } else {
                         final var schedules = scheduleFields();
+                        final var sampledAt = clock.instant();
                         snapshot.automations().stream()
                                 .filter(automation -> target.isEmpty() || target.equals(automation.id()))
                                 .forEach(automation -> rows.add(new BestieManagement.Row(
@@ -127,6 +140,9 @@ public final class BestieServicePages {
                                                 schedules,
                                                 automation.id(),
                                                 automation.revision(),
+                                                automation.enabled(),
+                                                automation.triggerDetails(),
+                                                sampledAt,
                                                 snapshot.tasks().stream()
                                                         .filter(task ->
                                                                 task.id().equals(automation.task()))
@@ -172,21 +188,66 @@ public final class BestieServicePages {
         return result;
     }
 
-    private static Map<String, Object> automationFields(
+    private Map<String, Object> automationFields(
             final Map<String, Object> definition,
             final Map<String, Map<String, Object>> schedules,
             final String id,
             final String revision,
+            final boolean enabled,
+            final Trigger trigger,
+            final Instant sampledAt,
             final boolean independentRuns) {
         final var fields = new LinkedHashMap<>(definition);
         final var schedule = schedules.get(id);
+        final var matches = schedule != null && revision.equals(schedule.get("revision"));
         fields.put("taskPermitsIndependentRuns", independentRuns);
+        if (trigger != null) {
+            fields.put("triggerDetails", data(trigger));
+        }
+        fields.put("scheduleForecast", forecast(id, revision, enabled, trigger, matches ? schedule : null, sampledAt));
         fields.put(
                 "scheduleObservation",
                 schedule == null
                         ? Map.of("status", "unavailable")
-                        : revision.equals(schedule.get("revision")) ? schedule : Map.of("status", "revision-mismatch"));
+                        : matches ? schedule : Map.of("status", "revision-mismatch"));
         return fields;
+    }
+
+    private Map<String, String> forecast(
+            final String id,
+            final String revision,
+            final boolean enabled,
+            final Trigger trigger,
+            final Map<String, Object> schedule,
+            final Instant sampledAt) {
+        if (!enabled) {
+            return Map.of("status", "disabled");
+        }
+        if (schedule == null
+                || trigger == null
+                || !(schedule.get("activatedAt") instanceof String activatedAt)
+                || !(schedule.get("evaluatedThrough") instanceof String evaluatedThrough)) {
+            return Map.of("status", "unavailable");
+        }
+        try {
+            final var activation = Instant.parse(activatedAt);
+            final var highWater = Instant.parse(evaluatedThrough);
+            if (highWater.isBefore(activation)) {
+                return Map.of("status", "unavailable");
+            }
+            // Skip past work without evaluating it, and respect the committed boundary on clock rollback.
+            final var after = sampledAt.isBefore(highWater) ? highWater : sampledAt;
+            final var next = calculator.preview(id, revision, trigger, activation, after, 1);
+            return next.isEmpty()
+                    ? Map.of("status", "no-upcoming")
+                    : Map.of(
+                            "status",
+                            "calculated",
+                            "nextInstant",
+                            next.getFirst().instant());
+        } catch (final DateTimeException | IllegalArgumentException | ArithmeticException invalid) {
+            return Map.of("status", "unavailable");
+        }
     }
 
     /** Strip action advertisements AND reject forged commands; hiding buttons alone is not enforcement. */
@@ -436,10 +497,12 @@ public final class BestieServicePages {
                         }
                         final var taskPage = page.equals("tasks");
                         final var schedules = taskPage ? Map.<String, Map<String, Object>>of() : scheduleFields();
+                        final var sampledAt = clock.instant();
                         final var effective = taskPage ? resolved.effective() : snapshot.effective();
                         final var bestie = object(effective.getOrDefault("bestie", Map.of()));
                         object(bestie.getOrDefault(page, Map.of())).forEach((id, definition) -> {
                             if (target.isEmpty() || target.equals(id)) {
+                                final var automation = catalog.automations().get(id);
                                 rows.add(new BestieManagement.Row(
                                         id,
                                         page.equals("tasks")
@@ -455,9 +518,16 @@ public final class BestieServicePages {
                                                         object(definition),
                                                         schedules,
                                                         id,
-                                                        catalog.automations()
-                                                                .get(id)
-                                                                .revision(),
+                                                        automation.revision(),
+                                                        Boolean.TRUE.equals(automation
+                                                                .definition()
+                                                                .enabled()),
+                                                        BestieDefinitions.validatedTrigger(
+                                                                automation
+                                                                        .definition()
+                                                                        .trigger(),
+                                                                calculator),
+                                                        sampledAt,
                                                         catalog.tasks().entrySet().stream()
                                                                 .filter(task -> task.getKey()
                                                                         .equals(catalog.automations()

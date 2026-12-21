@@ -54,7 +54,12 @@ const definitionFromRow = (page: Page, fields: Record<string, unknown>) => {
     delete definition.permitsIndependentRuns;
     delete definition.independentRunsIneligibilityReasons;
   }
-  if (page === 'automations') { delete definition.scheduleObservation; }
+  if (page === 'automations') {
+    delete definition.scheduleObservation;
+    delete definition.scheduleForecast;
+    delete definition.triggerDetails;
+    delete definition.taskPermitsIndependentRuns;
+  }
   return definition;
 };
 const descriptions: Partial<Record<Page, string>> = {
@@ -769,6 +774,42 @@ function ScheduleObservation({ fields, inspect, disabled }: {
   </section>;
 }
 
+function AutomationSummary({ fields }: { fields: Record<string, unknown> }) {
+  if (fields.status === 'removed-by-overlay') {
+    return <Facts entries={[[ 'Status', fields.status ]]} />;
+  }
+  const trigger = object(fields.triggerDetails);
+  const forecast = object(fields.scheduleForecast);
+  const details: [string, unknown, 'timestamp'?][] = [];
+  switch (trigger.type) {
+    case 'once': details.push(['At', trigger.instant, 'timestamp']); break;
+    case 'interval': details.push(['Every', trigger.interval], ['Anchor', trigger.anchor, 'timestamp']); break;
+    case 'daily': details.push(['Local time', trigger.time], ['Time zone', trigger.timezone],
+      ['Days', Array.isArray(trigger.weekdays) ? trigger.weekdays.join(', ') : 'Every day']); break;
+    case 'cron': details.push(['Expression', trigger.expression], ['Time zone', trigger.timezone]); break;
+  }
+  const next: [string, unknown, 'timestamp'?] = ['Next scheduled occurrence', 'Unavailable'];
+  if (forecast.status === 'calculated') {
+    next[1] = forecast.nextInstant;
+    next[2] = 'timestamp';
+  } else if (forecast.status === 'disabled') {
+    next[1] = 'Disabled';
+  } else if (forecast.status === 'no-upcoming') {
+    next[1] = 'No upcoming occurrence found';
+  }
+  const task = fields.task ?? object(fields.action).task;
+  return <section aria-label="Automation schedule summary">
+    <Facts entries={[
+      ['Schedule', fields.enabled === true ? 'Enabled in definition' : 'Disabled in definition'],
+      ['Trigger', trigger.type ?? (typeof fields.trigger === 'string' ? fields.trigger : object(fields.trigger).type)],
+      ...details,
+      ...(typeof task === 'string' ? [['Task', task] as [string, unknown]] : []),
+      next,
+    ]} />
+    {forecast.status === 'calculated' && <p>Calculated from the last committed schedule, not a dispatch guarantee.</p>}
+  </section>;
+}
+
 function RunRecoveryResult({ command, result, inspect, disabled }: { command: Command; result: Result; inspect: (id: string) => void; disabled: boolean }) {
   const rawBlockers = result.data?.blockers;
   const blockers = Array.isArray(rawBlockers) ? [...new Set(rawBlockers.map((code: unknown) =>
@@ -995,11 +1036,8 @@ function RowSummary({ page, row, detail }: { page: Page; row: Row; detail: boole
       <FailureCause fields={fields} />
     </>;
   }
-  const trigger = fields.trigger as { type?: unknown } | undefined;
-  const action = fields.action as { task?: unknown } | undefined;
+  if (page === 'automations') { return <AutomationSummary fields={fields} />; }
   const facts: [string, unknown][] = page === 'tasks' ? [['Status', fields.status], ['Mode', fields.mode], ['Agent', fields.agent], ['Policy', fields.executionPolicy]]
-    : page === 'automations' ? [['Status', fields.status], ['Schedule', typeof fields.enabled === 'boolean' ? fields.enabled ? 'Enabled in definition' : 'Disabled in definition' : undefined],
-      ['Trigger', typeof fields.trigger === 'string' ? fields.trigger : trigger?.type], ['Task', fields.task ?? action?.task]]
     : page === 'knowledge' ? [['Kind', fields.kind], ['Scope', fields.scope], ['Status', fields.status]]
     : page === 'custom-tools' ? [['Description', fields.description], ['Availability', typeof fields.enabled === 'boolean' ? fields.enabled ? 'Enabled' : 'Disabled' : undefined],
       ['Declared access', typeof fields.readonly === 'boolean' ? fields.readonly ? 'Read-only' : 'May write' : undefined]] : [];
