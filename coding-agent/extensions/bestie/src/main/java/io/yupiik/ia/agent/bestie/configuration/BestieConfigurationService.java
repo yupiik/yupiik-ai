@@ -19,6 +19,7 @@ import io.yupiik.ia.agent.bestie.bootstrap.BestieProductProfile;
 import io.yupiik.ia.agent.bestie.learning.BestieLearningSettings;
 import io.yupiik.ia.agent.bestie.service.ServiceAdmissionGate;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
+import io.yupiik.ia.agent.bestie.task.TaskDefinition;
 import io.yupiik.ia.agent.core.configuration.MemoryConfiguration;
 import io.yupiik.ia.agent.core.configuration.MemoryMode;
 import io.yupiik.ia.agent.core.configuration.SkillsConfiguration;
@@ -530,6 +531,18 @@ public class BestieConfigurationService {
         final var settings = mapper.fromString(
                 BestieConfiguration.class, mapper.toString(document.getOrDefault("bestie", Map.of())));
         new BestieSettingsValidation().validate(settings);
+        object(object(document.getOrDefault("bestie", Map.of())).getOrDefault("tasks", Map.of()))
+                .values()
+                .forEach(value -> {
+                    if (Boolean.TRUE.equals(object(value).get("independentRuns"))) {
+                        final var task = mapper.fromString(TaskDefinition.class, mapper.toString(value));
+                        final var reasons = task.independentRunsIneligibilityReasons();
+                        if (!reasons.isEmpty()) {
+                            throw new IllegalArgumentException(
+                                    "independentRuns is incompatible with " + String.join(", ", reasons));
+                        }
+                    }
+                });
         final var serialized = object(mapper.fromString(Object.class, mapper.toString(constrained)));
         return new RuntimeProjection(constrained, settings, merger.projectRuntime(document, serialized));
     }
@@ -614,6 +627,30 @@ public class BestieConfigurationService {
                 "tasks".equals(page)
                         ? BestieTaskEdit.draft(effective, definition)
                         : managementRedact(definition, "", true));
+    }
+
+    /** Change only the selected task policy under the existing configuration CAS. */
+    public Snapshot setTaskIndependentRuns(
+            final String requestId, final String expectedRevision, final String taskId, final boolean independentRuns) {
+        return mutateOverlay(
+                requestId,
+                expectedRevision,
+                "taskIndependentRuns",
+                hash(mapper.toString(Map.of("task", taskId, "independentRuns", independentRuns))),
+                current -> {
+                    final var overlay = new LinkedHashMap<>(parseOrEmpty(current.overlay()));
+                    final var effective = merger.merge(current.effectiveBase(documents), overlay);
+                    // Task definitions replace as a unit, including inherited tasks. Copy the raw
+                    // effective definition so hidden and future fields survive the one-field edit.
+                    final var task = new LinkedHashMap<>(managementDefinition(effective, "tasks", taskId));
+                    task.put("independentRuns", independentRuns);
+                    final var bestie = new LinkedHashMap<>(object(overlay.getOrDefault("bestie", Map.of())));
+                    final var tasks = new LinkedHashMap<>(object(bestie.getOrDefault("tasks", Map.of())));
+                    tasks.put(taskId, task);
+                    bestie.put("tasks", tasks);
+                    overlay.put("bestie", bestie);
+                    return configurationText(overlay);
+                });
     }
 
     /** Replace only the projected fields of an existing task, leaving its hidden fields in place. */

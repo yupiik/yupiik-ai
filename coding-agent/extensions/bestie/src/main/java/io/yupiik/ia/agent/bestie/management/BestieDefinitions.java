@@ -46,7 +46,10 @@ public class BestieDefinitions {
                             task.executionPolicy(),
                             task.mode(),
                             task.modelRef(),
-                            task.limits());
+                            task.limits(),
+                            Boolean.TRUE.equals(task.independentRuns()),
+                            task.permitsIndependentRuns(),
+                            task.independentRunsIneligibilityReasons());
                 })
                 .toList();
         final var automations = current.automations().entrySet().stream()
@@ -124,7 +127,10 @@ public class BestieDefinitions {
             String executionPolicy,
             String mode,
             String modelRef,
-            TaskDefinition.Limits limits) {}
+            TaskDefinition.Limits limits,
+            boolean independentRuns,
+            boolean permitsIndependentRuns,
+            List<String> independentRunsIneligibilityReasons) {}
 
     @JsonModel
     public record Automation(String id, String revision, boolean enabled, String trigger, String action, String task) {}

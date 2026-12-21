@@ -400,9 +400,13 @@ public final class BestieConfigurationMerger {
     /** Document shape and strict JSON types; cross-setting invariants are validated on typed records. */
     private void validateSettingsShape(final Map<String, Object> bestie) {
         object(bestie.getOrDefault("tasks", Map.of())).values().forEach(task -> {
-            compactionModelRef(object(task));
-            reportStylesheets(object(task));
-            final var recovery = object(object(task).getOrDefault("recovery", Map.of()));
+            final var fields = object(task);
+            compactionModelRef(fields);
+            reportStylesheets(fields);
+            if (fields.containsKey("independentRuns") && !(fields.get("independentRuns") instanceof Boolean)) {
+                throw new IllegalArgumentException("Expected boolean independentRuns");
+            }
+            final var recovery = object(fields.getOrDefault("recovery", Map.of()));
             if (!Set.of("onUnconfirmedEffects").containsAll(recovery.keySet())
                     || (recovery.containsKey("onUnconfirmedEffects")
                             && !Recovery.valid(recovery.get("onUnconfirmedEffects")))) {

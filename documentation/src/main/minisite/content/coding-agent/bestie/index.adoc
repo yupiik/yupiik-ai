@@ -82,7 +82,7 @@ No project file is evaluated during background/bootstrap inspection.
 Relative scratch paths resolve against the defining file; other runtime path integrations still need their schema-specific consumers to use the origin-aware resolver.
 
 A bare launch, `help`, `--help`, and `bestie --help` use Fusion's standard usage behavior with the model-free command catalog.
-`bestie configuration`, `bestie activity`, `bestie config export`, `bestie config import`, `bestie tasks list`, `bestie automation preview`, `bestie inbox list`, `bestie inbox acknowledge`, and `bestie runs list` are the implemented product commands here.
+Product commands include `bestie configuration`, `bestie activity`, `bestie config export`, `bestie config import`, `bestie tasks list`, `bestie tasks execution-policy`, `bestie automation preview`, `bestie inbox list`, `bestie inbox acknowledge`, and `bestie runs list`.
 `bestie configuration` prints validated redacted configuration and explicitly reports that the runtime is not integrated.
 `bestie activity` reads bounded storage/JVM telemetry; unavailable coordinator counts are unknown, not fabricated zeros.
 The same read-only activity service is available through `bestie tui` with `/management activity`.
@@ -112,6 +112,7 @@ Cooperating configuration writes and final tool/provider admissions share the pr
 
 `bestie tasks list` reads bounded, deterministically sorted task/automation summaries from the current resolved configuration through the shared `BestieDefinitions` service.
 It excludes prompts, workspace paths, input values and credential bindings and identifies the output as definitions, not admission or execution status.
+Use `bestie tasks execution-policy --task <id>` to inspect the task's eligibility and saved opt-in, or follow xref:coordinator.adoc#independent-runs[the independent runs guide] to preview and apply a revision-bound change.
 `bestie automation preview --id <id> [--after <ISO-8601 instant>] [--count <1-100>]` uses the existing pure calendar calculator, defaults to five occurrences after the current instant, and also supports disabled definitions.
 Its output is explicitly hypothetical: it does not persist an activation anchor, evaluate missed work, acquire a coordinator lock, or activate a schedule.
 Both commands refresh the configuration revision on every read without constructing a worker or model client.

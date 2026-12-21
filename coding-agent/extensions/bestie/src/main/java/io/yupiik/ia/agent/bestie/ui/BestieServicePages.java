@@ -14,6 +14,7 @@ import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationService;
 import io.yupiik.ia.agent.bestie.configuration.BestieTaskEdit;
 import io.yupiik.ia.agent.bestie.coordinator.ConfigurationCatalog;
 import io.yupiik.ia.agent.bestie.coordinator.CoordinatorModels.Observation;
+import io.yupiik.ia.agent.bestie.coordinator.CoordinatorRecords;
 import io.yupiik.ia.agent.bestie.inbox.InboxService;
 import io.yupiik.ia.agent.bestie.management.BestieActivity;
 import io.yupiik.ia.agent.bestie.management.BestieDefinitions;
@@ -22,6 +23,7 @@ import io.yupiik.ia.agent.bestie.report.ReportHttpService;
 import io.yupiik.ia.agent.bestie.report.ReportService;
 import io.yupiik.ia.agent.bestie.service.DiagnosticService;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
+import io.yupiik.ia.agent.bestie.task.TaskDefinition;
 import io.yupiik.ia.agent.bestie.task.TaskFailure;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -86,6 +88,14 @@ public final class BestieServicePages {
                 List.of());
     }
 
+    private static Map<String, Object> taskFields(
+            final Map<String, Object> effective, final Map<String, Object> raw, final TaskDefinition task) {
+        final var fields = new LinkedHashMap<>(BestieTaskEdit.project(effective, raw));
+        fields.put("permitsIndependentRuns", task.permitsIndependentRuns());
+        fields.put("independentRunsIneligibilityReasons", task.independentRunsIneligibilityReasons());
+        return fields;
+    }
+
     /** Uses the shared safe DTOs, not raw task prompts, inputs, workspace paths or bindings. */
     public BestieManagement.Port definitions(final BestieDefinitions service, final String page) {
         if (!List.of("tasks", "automations").contains(page)) {
@@ -105,15 +115,25 @@ public final class BestieServicePages {
                                         data(task),
                                         List.of())));
                     } else {
+                        final var schedules = scheduleFields();
                         snapshot.automations().stream()
                                 .filter(automation -> target.isEmpty() || target.equals(automation.id()))
                                 .forEach(automation -> rows.add(new BestieManagement.Row(
                                         automation.id(),
                                         automation.revision(),
                                         automation.id(),
-                                        data(automation),
+                                        automationFields(
+                                                data(automation),
+                                                schedules,
+                                                automation.id(),
+                                                automation.revision(),
+                                                snapshot.tasks().stream()
+                                                        .filter(task ->
+                                                                task.id().equals(automation.task()))
+                                                        .anyMatch(BestieDefinitions.Task::permitsIndependentRuns)),
                                         List.of())));
                     }
+
                     return new BestieManagement.View(
                             page,
                             snapshot.revision(),
@@ -127,6 +147,46 @@ public final class BestieServicePages {
                 (owner, command) -> {
                     throw new BestieManagement.UnavailableException();
                 });
+    }
+
+    private Map<String, Map<String, Object>> scheduleFields() {
+        final var records = new CoordinatorRecords(journal, mapper);
+        final CoordinatorRecords.Loaded loaded;
+        try {
+            loaded = records.inspect();
+        } catch (final BestieJournal.JournalException unavailable) {
+            return Map.of();
+        }
+        final var blockers = records.scheduledBlockers(loaded);
+        final var result = new LinkedHashMap<String, Map<String, Object>>();
+        loaded.state().schedules().forEach((id, schedule) -> {
+            final var fields = new LinkedHashMap<>(data(schedule));
+            fields.put("status", "last-recorded");
+            fields.put(
+                    "blockedBy",
+                    blockers.getOrDefault(id, List.of()).stream()
+                            .map(this::data)
+                            .toList());
+            result.put(id, fields);
+        });
+        return result;
+    }
+
+    private static Map<String, Object> automationFields(
+            final Map<String, Object> definition,
+            final Map<String, Map<String, Object>> schedules,
+            final String id,
+            final String revision,
+            final boolean independentRuns) {
+        final var fields = new LinkedHashMap<>(definition);
+        final var schedule = schedules.get(id);
+        fields.put("taskPermitsIndependentRuns", independentRuns);
+        fields.put(
+                "scheduleObservation",
+                schedule == null
+                        ? Map.of("status", "unavailable")
+                        : revision.equals(schedule.get("revision")) ? schedule : Map.of("status", "revision-mismatch"));
+        return fields;
     }
 
     /** Strip action advertisements AND reject forged commands; hiding buttons alone is not enforcement. */
@@ -375,6 +435,7 @@ public final class BestieServicePages {
                             throw new BestieJournal.JournalException("stale-revision", "Configuration changed");
                         }
                         final var taskPage = page.equals("tasks");
+                        final var schedules = taskPage ? Map.<String, Map<String, Object>>of() : scheduleFields();
                         final var effective = taskPage ? resolved.effective() : snapshot.effective();
                         final var bestie = object(effective.getOrDefault("bestie", Map.of()));
                         object(bestie.getOrDefault(page, Map.of())).forEach((id, definition) -> {
@@ -386,8 +447,27 @@ public final class BestieServicePages {
                                                 : catalog.automations().get(id).revision(),
                                         id,
                                         taskPage
-                                                ? BestieTaskEdit.project(effective, object(definition))
-                                                : object(definition),
+                                                ? taskFields(
+                                                        effective,
+                                                        object(definition),
+                                                        catalog.tasks().get(id).definition())
+                                                : automationFields(
+                                                        object(definition),
+                                                        schedules,
+                                                        id,
+                                                        catalog.automations()
+                                                                .get(id)
+                                                                .revision(),
+                                                        catalog.tasks().entrySet().stream()
+                                                                .filter(task -> task.getKey()
+                                                                        .equals(catalog.automations()
+                                                                                .get(id)
+                                                                                .definition()
+                                                                                .action()
+                                                                                .task()))
+                                                                .anyMatch(task -> task.getValue()
+                                                                        .definition()
+                                                                        .permitsIndependentRuns())),
                                         List.of(
                                                 BestieManagement.Action.SAVE,
                                                 BestieManagement.Action.DELETE,

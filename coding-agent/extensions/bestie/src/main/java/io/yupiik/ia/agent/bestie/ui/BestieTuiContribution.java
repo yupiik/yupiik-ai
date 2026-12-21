@@ -997,6 +997,8 @@ public final class BestieTuiContribution implements TuiUiContribution {
                 switch (choice.action()) {
                     case RUN -> "Admission is not execution or delivery. No audit guarantee is added by this action.";
                     case CANCEL -> "Cancellation does not prove remote effects stopped.";
+                    case ACKNOWLEDGE_UNKNOWN_EFFECTS ->
+                        "Prior effects may already have happened. A queued successor may start immediately and cause duplicate effects. This owner decision is recorded for the exact run and generation.";
                     case RESUME ->
                         "Requests continuation of this recorded run, not a new task run. It does not prove execution started.";
                     case ACKNOWLEDGE -> "Marking an item read does not resolve attention or outcomes.";
@@ -1108,6 +1110,7 @@ public final class BestieTuiContribution implements TuiUiContribution {
                 case CANCEL -> "Cancel run" + target;
                 case RESUME -> "Resume run" + target;
                 case RECONCILE -> "Reconcile run" + target;
+                case ACKNOWLEDGE_UNKNOWN_EFFECTS -> "Acknowledge unknown effects for run" + target;
                 case RESET -> "Reset overrides" + target;
                 case PREVIEW -> "Preview schedule" + target;
                 case ACKNOWLEDGE -> "Mark as read" + target;

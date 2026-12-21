@@ -389,6 +389,66 @@ it('prefills the saved recovery policy and changes only its value in the protect
   expect(commands[0].input).toEqual({ definition, preserveHidden: true });
 });
 
+const independentRunsCheckbox = () => [...container.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
+  .find(item => item.closest('label')?.textContent === 'Allow independent future runs')!;
+
+it('keeps independent runs off by default and syncs the checkbox and complete JSON both ways', async () => {
+  const view = { ...projection('tasks'), actions: [action('SAVE', true)] };
+  const commands: Command[] = [];
+  configureWebTransport((async (_url, init) => {
+    if (init?.method !== 'POST') { return Response.json(view); }
+    commands.push(JSON.parse(String(init.body)));
+    return Response.json({ status: 'applied', message: 'Saved', data: {} });
+  }) as typeof fetch);
+  await mount('tasks'); await click('New task');
+  expect(independentRunsCheckbox().checked).toBe(false);
+  expect(definitionDraft()).not.toHaveProperty('independentRuns');
+  const write = (value: Record<string, unknown>) => input('JSON input', JSON.stringify({ definition: value }));
+  await write({ independentRuns: 'true' });
+  expect(independentRunsCheckbox().disabled).toBe(true);
+  await write({ independentRuns: true, workspace: { path: 'a' }, continuation: {}, conflicts: ['b'], restrictions: { gitGrants: [{}] } });
+  expect(independentRunsCheckbox().checked).toBe(true);
+  for (const reason of ['reusable workspace', 'continuation policy', 'explicit conflict keys', 'task Git grants']) {
+    expect(container.textContent).toContain(reason);
+  }
+  await act(async () => independentRunsCheckbox().click());
+  expect(definitionDraft().independentRuns).toBe(false);
+  expect(independentRunsCheckbox().disabled).toBe(true);
+  const eligible = { conflicts: [], restrictions: { gitGrants: [], tools: ['read_file'] }, recovery: { onUnconfirmedEffects: 'require-reconciliation' } };
+  await write(eligible); await input('Target identity', 'new-task'); await authorize();
+  expect(independentRunsCheckbox().disabled).toBe(false);
+  await act(async () => independentRunsCheckbox().click());
+  expect(commands).toHaveLength(0);
+  expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Save task')?.disabled).toBe(true);
+  await authorize(); await click('Save task');
+  expect(commands[0].input).toEqual({ definition: { ...eligible, independentRuns: true } });
+});
+
+it('uses safe saved eligibility metadata for protected edits and shows the enabled badge in list and detail', async () => {
+  const view = projection('tasks');
+  const savedDefinition = { independentRuns: true, prompt: 'saved' };
+  view.rows[0].fields = { independentRuns: true, permitsIndependentRuns: true, independentRunsIneligibilityReasons: [], restrictions: '<redacted>' };
+  view.rows.push({ ...view.rows[0], id: 'hidden-workspace', fields: {
+    independentRuns: false, permitsIndependentRuns: false, independentRunsIneligibilityReasons: ['workspace'], workspace: '<redacted>',
+  } });
+  configureWebTransport((async (url) => String(url).endsWith('/draft') ? editDraft(view, { definition: String(url).includes('hidden-workspace') ? {} : savedDefinition })
+    : Response.json({ ...view, rows: view.rows.filter(row => !String(url).includes('/tasks/') || String(url).endsWith(`/tasks/${row.id}`)) })) as typeof fetch);
+  await mount('tasks');
+  expect(container.querySelectorAll('.bestie-policy-badge')).toHaveLength(1);
+  const inspect = [...container.querySelectorAll('button')].filter(button => button.textContent === 'Inspect task');
+  await act(async () => inspect[0].click());
+  expect(container.querySelector('.bestie-policy-badge')?.textContent).toBe('Independent runs');
+  await click('Edit task');
+  expect(independentRunsCheckbox().checked).toBe(true);
+  expect(independentRunsCheckbox().disabled).toBe(false);
+  await click('Cancel without changes'); await click('Back to complete bounded list');
+  await act(async () => [...container.querySelectorAll('button')].filter(button => button.textContent === 'Inspect task')[1].click());
+  await click('Edit task');
+  expect(independentRunsCheckbox().disabled).toBe(true);
+  expect(container.textContent).toContain('Use a Bestie-managed workspace');
+  expect(definitionDraft()).toEqual({});
+});
+
 it('duplicates only through an advertised save and accepts a complete new identity without dispatch on edit', async () => {
   const commands: Command[] = [];
   configureWebTransport((async (url, init) => {
