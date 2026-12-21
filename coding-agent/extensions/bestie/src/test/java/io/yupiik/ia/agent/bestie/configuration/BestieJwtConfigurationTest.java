@@ -38,7 +38,7 @@ class BestieJwtConfigurationTest {
         final var resolved = service().resolve();
         assertEquals(defaults, new BestieJwtConfiguration());
         assertEquals(defaults, resolved.jwt());
-        assertEquals(defaults, BestieJwtConfiguration.from(Map.of("jwt", Map.of())));
+        assertEquals(defaults, BestieWebConfiguration.jwt(Map.of("jwt", Map.of())));
         assertTrue(defaults.stateless());
         assertEquals("", defaults.privateKeyFile());
         assertFalse(resolved.effective().containsKey("bestie"));
@@ -68,6 +68,7 @@ class BestieJwtConfigurationTest {
                         "urn:bestie:local", RS512, Duration.ofMinutes(20), Duration.ofDays(2), false, keyFile),
                 resolved.jwt());
         assertEquals(parse(support.mapper(), overlay), resolved.overlay());
+        assertEquals(RS384, base.jwt().algorithm());
 
         service.importOverlay(resolved.snapshot().revision(), """
                 {"bestie":{"jwt":{"stateless":true,"privateKeyFile":""}}}
@@ -99,7 +100,8 @@ class BestieJwtConfigurationTest {
             assertInvalid(merger, "{\"algorithm\":\"" + algorithm + "\"}");
         }
         for (final var field : List.of("accessLifetime", "refreshLifetime")) {
-            for (final var value : List.of("PT0S", "-PT1S", "PT0.5S", "P1M", "3600", "PT9223372036854775807S")) {
+            for (final var value : List.of(
+                    "PT0S", "-PT1S", "PT0.5S", "P1M", "3600", "PT9223372036854775807S", "P9223372036854775807D")) {
                 assertInvalid(merger, "{\"" + field + "\":\"" + value + "\"}");
             }
         }

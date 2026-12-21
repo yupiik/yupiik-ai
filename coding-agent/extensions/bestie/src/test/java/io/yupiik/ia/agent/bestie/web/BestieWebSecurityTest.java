@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,7 +16,6 @@ import io.yupiik.fusion.httpserver.jre.JreHttpServer;
 import io.yupiik.fusion.httpserver.jre.JreHttpServerConfiguration;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.report.ArtifactTestSupport;
 import io.yupiik.ia.agent.web.JreAccessLogger;
 import io.yupiik.ia.agent.web.WebEndpointDispatcher;
@@ -63,10 +63,8 @@ class BestieWebSecurityTest {
     void realDispatcherRequiresPairingForRpcSseAndManagement(final boolean logging) throws Exception {
         final var dispatched = new AtomicInteger();
         final var port = new AtomicInteger();
-        final var credentials = new BestieAccessCapabilities(
-                Clock.systemUTC(),
-                Set.of("rpc", "stream", "manage"),
-                BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
+        final var credentials =
+                new BestieAccessCapabilities(Clock.systemUTC(), Set.of("rpc", "stream", "manage"), statefulJwt());
         try (final var logs = new AccessLogs();
                 final var client = HttpClient.newHttpClient()) {
             final var security = new BestieWebSecurity(credentials, List.of(), mapper);

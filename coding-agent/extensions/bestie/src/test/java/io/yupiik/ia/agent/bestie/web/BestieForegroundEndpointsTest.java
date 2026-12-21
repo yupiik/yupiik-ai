@@ -6,13 +6,13 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.yupiik.fusion.http.server.api.Request;
 import io.yupiik.fusion.http.server.spi.Endpoint;
 import io.yupiik.fusion.json.JsonMapper;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.report.ArtifactTestSupport;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.permissions.ApprovalGate;
@@ -147,10 +147,7 @@ class BestieForegroundEndpointsTest {
         final var journal = new BestieJournal(home.resolve("state"));
         final var chat =
                 new BestieForegroundChat(new BestieForegroundReceipts(journal, mapper), () -> fail("No activation"));
-        try (final var credentials = new BestieAccessCapabilities(
-                Clock.systemUTC(),
-                Set.of("manage"),
-                BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))))) {
+        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), statefulJwt())) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var endpoint = BestieForegroundEndpoints.embedded(chat, credentials, mapper);
             final var body = new ControlledBody();
@@ -185,10 +182,7 @@ class BestieForegroundEndpointsTest {
                 new BestieForegroundReceipts(journal, mapper), () -> fail("Feedback must not resolve the runtime"));
         final var poll = "{\"requestId\":\"human-request\"}";
         final var answer = "{\"requestId\":\"human-request\",\"challengeId\":\"challenge\",\"answer\":\"Confirm\"}";
-        try (final var credentials = new BestieAccessCapabilities(
-                Clock.systemUTC(),
-                Set.of("manage"),
-                BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))))) {
+        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), statefulJwt())) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var adapter = BestieForegroundEndpoints.embedded(chat, credentials, mapper);
             final var security = new BestieWebSecurity(

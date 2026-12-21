@@ -6,7 +6,6 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
-import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.object;
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
 import static io.yupiik.ia.agent.bestie.web.BestieForegroundEndpoints.boundedBody;
 import static java.util.concurrent.CompletableFuture.completedFuture;
@@ -17,7 +16,6 @@ import io.yupiik.fusion.http.server.api.Response;
 import io.yupiik.fusion.http.server.spi.Endpoint;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationService;
-import io.yupiik.ia.agent.bestie.configuration.BestieManagementChatConfiguration;
 import io.yupiik.ia.agent.bestie.management.BestieChatTools;
 import io.yupiik.ia.agent.bestie.report.ReportHttpService;
 import io.yupiik.ia.agent.bestie.report.ReportService;
@@ -191,8 +189,7 @@ public final class BestieManagementChatEndpoints {
             }
         });
         return new BestieManagementChatEndpoints(mapper, chat, permits, () -> {
-                    final var settings = BestieManagementChatConfiguration.from(
-                            object(configuration.resolve().effective().get("bestie")));
+                    final var settings = configuration.resolve().managementChat();
                     final var modelRef = settings.modelRef();
                     final var separator = modelRef == null ? -1 : modelRef.indexOf('/');
                     return new Policy(

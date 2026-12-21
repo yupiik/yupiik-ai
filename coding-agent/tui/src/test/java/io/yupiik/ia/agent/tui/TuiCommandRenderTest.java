@@ -3857,6 +3857,42 @@ class TuiCommandRenderTest {
         }
 
         @Test
+        void stackedOverlaysSharePrecedenceForKeysWheelAndBoundaryJumps() throws Exception {
+            final var command = command(testRegistry(), stubAgentLoop());
+            final var state = new UiState(new ThinkTagSplitter(), Clock.systemUTC());
+            state.shortcutsOpen = true;
+            state.searchOpen = true;
+            state.notificationDetail = "notification details";
+            state.notificationScroll = 2;
+            state.maxViewOffset = 100;
+            final var onKey = TuiCommand.class.getDeclaredMethod("onKey", Event.class, TuiRunner.class, UiState.class);
+            onKey.setAccessible(true);
+            final var wheel = MouseEvent.scrollDown(10, 10);
+            final var ctrlEnd = KeyEvent.ofKey(KeyCode.END, KeyModifiers.CTRL);
+            final var escape = KeyEvent.ofKey(KeyCode.ESCAPE);
+
+            assertEquals(true, onKey.invoke(command, wheel, null, state));
+            assertTrue(state.shortcutsScroll > 0);
+            assertEquals(2, state.notificationScroll);
+            assertEquals(true, onKey.invoke(command, escape, null, state));
+            assertFalse(state.shortcutsOpen);
+            assertTrue(state.searchOpen);
+
+            // Search has no scrollable body, but still owns both gestures while it is focused.
+            assertEquals(true, onKey.invoke(command, wheel, null, state));
+            assertEquals(true, onKey.invoke(command, ctrlEnd, null, state));
+            assertEquals(2, state.notificationScroll);
+            assertEquals(0, state.model.anchorRow());
+            assertEquals(true, onKey.invoke(command, escape, null, state));
+            assertFalse(state.searchOpen);
+            assertEquals("notification details", state.notificationDetail);
+
+            assertEquals(true, onKey.invoke(command, ctrlEnd, null, state));
+            assertEquals(Integer.MAX_VALUE, state.notificationScroll);
+            assertEquals(0, state.model.anchorRow());
+        }
+
+        @Test
         void removedQueuedPromptRetainsAllLinesInNotification() throws Exception {
             final var state = new UiState(new ThinkTagSplitter(), Clock.systemUTC());
             state.pendingPrompts.add("remaining prompt");

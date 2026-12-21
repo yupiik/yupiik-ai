@@ -17,6 +17,7 @@ package io.yupiik.ai.mcp.client;
 
 import io.yupiik.ai.mcp.client.io.LimitedLineReader;
 import io.yupiik.ai.sse.SseLineParser;
+import io.yupiik.ai.sse.SseLineParser.Event;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,7 +40,7 @@ final class McpSseReader {
             while ((line = reader.readLine()) != null) {
                 final var event = parser.accept(line);
                 if (event != null) {
-                    return new Event(event.type(), event.data());
+                    return event;
                 }
             }
             return null; // An incomplete event is not dispatched.
@@ -49,6 +50,4 @@ final class McpSseReader {
             parser.discardPartialEvent();
         }
     }
-
-    record Event(String type, String data) {}
 }

@@ -6,15 +6,11 @@
  */
 package io.yupiik.ia.agent.bestie.configuration;
 
-import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.object;
-
 import io.yupiik.fusion.framework.build.api.configuration.Property;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
-import java.util.Map;
-import java.util.Set;
 
 /** Global policy shared by all Bestie web listeners. */
 public record BestieJwtConfiguration(
@@ -25,10 +21,16 @@ public record BestieJwtConfiguration(
         boolean stateless,
         String privateKeyFile) {
     private static final String PATH = "bestie.jwt";
-    private static final String DEFAULT_ISSUER = "bestie";
-    private static final Algorithm DEFAULT_ALGORITHM = Algorithm.RS256;
-    public static final Duration DEFAULT_ACCESS_LIFETIME = Duration.ofHours(1);
-    private static final Duration DEFAULT_REFRESH_LIFETIME = Duration.ofDays(7);
+    // Keep these as compile-time constants so Fusion's @Property defaults can use them too.
+    static final String DEFAULT_ISSUER = "bestie";
+    static final String DEFAULT_ALGORITHM_NAME = "RS256";
+    static final String DEFAULT_ACCESS_LIFETIME_ISO = "PT1H";
+    static final String DEFAULT_REFRESH_LIFETIME_ISO = "P7D";
+    static final boolean DEFAULT_STATELESS = true;
+    static final String DEFAULT_PRIVATE_KEY_FILE = "";
+
+    public static final Duration DEFAULT_ACCESS_LIFETIME = Duration.parse(DEFAULT_ACCESS_LIFETIME_ISO);
+    private static final Duration DEFAULT_REFRESH_LIFETIME = Duration.parse(DEFAULT_REFRESH_LIFETIME_ISO);
 
     public enum Algorithm {
         @Property(documentation = "RSA with SHA-256 (default).")
@@ -36,11 +38,23 @@ public record BestieJwtConfiguration(
         @Property(documentation = "RSA with SHA-384.")
         RS384,
         @Property(documentation = "RSA with SHA-512.")
-        RS512
+        RS512;
+
+        public static Algorithm fromConfigurationString(final String value) {
+            try {
+                return valueOf(value);
+            } catch (final IllegalArgumentException invalid) {
+                throw invalidAlgorithm();
+            }
+        }
     }
 
     public BestieJwtConfiguration() {
-        this(DEFAULT_ISSUER, DEFAULT_ALGORITHM, DEFAULT_ACCESS_LIFETIME, DEFAULT_REFRESH_LIFETIME);
+        this(
+                DEFAULT_ISSUER,
+                Algorithm.valueOf(DEFAULT_ALGORITHM_NAME),
+                DEFAULT_ACCESS_LIFETIME,
+                DEFAULT_REFRESH_LIFETIME);
     }
 
     public BestieJwtConfiguration(
@@ -48,7 +62,7 @@ public record BestieJwtConfiguration(
             final Algorithm algorithm,
             final Duration accessLifetime,
             final Duration refreshLifetime) {
-        this(issuer, algorithm, accessLifetime, refreshLifetime, true, "");
+        this(issuer, algorithm, accessLifetime, refreshLifetime, DEFAULT_STATELESS, DEFAULT_PRIVATE_KEY_FILE);
     }
 
     public BestieJwtConfiguration {
@@ -67,37 +81,14 @@ public record BestieJwtConfiguration(
         requirePrivateKeyFile(privateKeyFile);
     }
 
-    /** Reads the {@code bestie} section of the trusted configuration document. */
-    public static BestieJwtConfiguration from(final Map<String, Object> bestie) {
-        if (!bestie.containsKey("jwt")) {
-            return new BestieJwtConfiguration();
-        }
-        if (!(bestie.get("jwt") instanceof Map<?, ?> value)
-                || !Set.of("issuer", "algorithm", "accessLifetime", "refreshLifetime", "stateless", "privateKeyFile")
-                        .containsAll(value.keySet())) {
-            throw new IllegalArgumentException(PATH + " must be an object with supported settings");
-        }
-        final var jwt = object(value);
-        final Algorithm algorithm;
-        try {
-            algorithm = Algorithm.valueOf(string(jwt, "algorithm", DEFAULT_ALGORITHM.name()));
-        } catch (final IllegalArgumentException invalid) {
-            throw invalidAlgorithm();
-        }
+    static BestieJwtConfiguration bind(final BestieConfigurationDeclarations.Jwt jwt) {
         return new BestieJwtConfiguration(
-                string(jwt, "issuer", DEFAULT_ISSUER),
-                algorithm,
-                duration(jwt, "accessLifetime", DEFAULT_ACCESS_LIFETIME),
-                duration(jwt, "refreshLifetime", DEFAULT_REFRESH_LIFETIME),
-                stateless(jwt),
-                string(jwt, "privateKeyFile", ""));
-    }
-
-    private static boolean stateless(final Map<String, Object> jwt) {
-        if (jwt.getOrDefault("stateless", true) instanceof Boolean value) {
-            return value;
-        }
-        throw new IllegalArgumentException(PATH + ".stateless must be a boolean");
+                jwt.issuer(),
+                jwt.algorithm(),
+                duration("accessLifetime", jwt.accessLifetime()),
+                duration("refreshLifetime", jwt.refreshLifetime()),
+                jwt.stateless(),
+                jwt.privateKeyFile());
     }
 
     private static void requirePrivateKeyFile(final String path) {
@@ -111,20 +102,10 @@ public record BestieJwtConfiguration(
         throw new IllegalArgumentException(PATH + ".privateKeyFile must be empty or an absolute path");
     }
 
-    private static String string(final Map<String, Object> jwt, final String key, final String defaultValue) {
-        if (jwt.getOrDefault(key, defaultValue) instanceof String value) {
-            return value;
-        }
-        throw new IllegalArgumentException(PATH + '.' + key + " must be a string");
-    }
-
-    private static Duration duration(final Map<String, Object> jwt, final String key, final Duration defaultValue) {
-        if (!jwt.containsKey(key)) {
-            return defaultValue;
-        }
+    private static Duration duration(final String key, final String value) {
         try {
-            return Duration.parse(string(jwt, key, ""));
-        } catch (final DateTimeParseException invalid) {
+            return Duration.parse(value);
+        } catch (final DateTimeParseException | ArithmeticException invalid) {
             throw new IllegalArgumentException(PATH + '.' + key + " must be an ISO-8601 duration");
         }
     }

@@ -209,6 +209,7 @@ public class TuiCommand implements Runnable {
     private final ScrollService scrollService;
     private final TurnRunner turnRunner;
     private final ThinkTagSplitter thinkTags;
+    private final JsonMapper mapper;
     private final TuiRunnerFactory tuiRunnerFactory;
     /** Safety repaint: max idle time (ms) without a full redraw when nothing changed (0 disables it). */
     private final long heartbeatMillis;
@@ -514,6 +515,7 @@ public class TuiCommand implements Runnable {
         this.agentSessionService = agentSessionService;
         this.turnRunner = turnRunner;
         this.thinkTags = thinkTags;
+        this.mapper = mapper;
         this.tuiRunnerFactory = tuiRunnerFactory;
         this.heartbeatMillis = tuiConfiguration == null
                 ? DEFAULT_HEARTBEAT_RENDER_INTERVAL_MILLIS
@@ -1150,7 +1152,7 @@ public class TuiCommand implements Runnable {
      * mirroring {@code /resume}. A brand-new id behaves exactly like {@link #newTab(TuiRunner)}.
      */
     private UiState newTab(final TuiRunner tui, final String sessionId, final ChatSettings selection) {
-        final var state = new UiState(thinkTags, clock, tuiConfiguration.toolOutput());
+        final var state = new UiState(thinkTags, clock, tuiConfiguration.toolOutput(), mapper);
         state.diffViewMode =
                 configuration.view() == null || configuration.view().diffViewMode() == null
                         ? DiffViewMode.AUTO
@@ -2125,13 +2127,15 @@ public class TuiCommand implements Runnable {
             return needsTickRender(state)
                     || (heartbeatMillis > 0 && clock.millis() - state.lastRenderTick >= heartbeatMillis);
         }
+        final var overlay = focusedOverlay(state);
         if (event instanceof final MouseEvent wheel && wheel.isScroll()) {
-            return scrollTopOverlay(wheel, state);
+            return scrollTopOverlay(wheel, state, overlay);
         }
         if (event instanceof final KeyEvent jump
                 && jump.hasCtrl()
                 && (jump.isKey(KeyCode.HOME) || jump.isKey(KeyCode.END))
-                && scrollOverlay(state, jump.isKey(KeyCode.HOME) ? 0 : Integer.MAX_VALUE, true)) {
+                && overlay != Overlay.NONE) {
+            scrollOverlay(state, overlay, jump.isKey(KeyCode.HOME) ? 0 : Integer.MAX_VALUE, true);
             return true;
         }
         if (event instanceof final MouseEvent move && move.kind() == MouseEventKind.MOVE) {
@@ -2146,52 +2150,49 @@ public class TuiCommand implements Runnable {
                     | onContextHover(move, state)
                     | (state.toolOverlay == null && onToolCardHover(move, state));
         }
-        if (state.toolOverlay != null) {
-            return onToolOverlayEvent(event, runner, state);
-        }
-        if (tabManager.isListOpen()) {
-            return onTabsListKey(event);
-        }
-        if (state.shortcutsOpen) {
-            return onShortcutsKey(event, state);
-        }
-        if (state.subagentsOverlay != null) {
-            return onSubagentsKey(event, state);
-        }
-        if (state.searchOpen) {
-            return onSearchKey(event, state);
-        }
-        if (state.errorDetail != null && state.errorOpen) {
-            return onErrorKey(event, runner, state);
-        }
-        if (state.notificationDetail != null) {
-            return onNotificationKey(event, runner, state);
-        }
-        if (state.editPlan != null) {
-            if (event instanceof final MouseEvent editMouse) {
-                return onEditPlanMouse(editMouse, state);
+        switch (overlay) {
+            case TOOL_OUTPUT -> {
+                return onToolOverlayEvent(event, runner, state);
             }
-            if (event instanceof final KeyEvent editKey) {
-                return onEditPlanKey(editKey, runner, state);
+            case TABS -> {
+                return onTabsListKey(event);
             }
-            return false;
-        }
-        if (state.feedbackPrompt != null) {
-            return onFeedbackKey(event, runner, state);
-        }
-        if (state.picker != null) {
-            if (event instanceof PasteEvent) {
-                return true;
+            case SHORTCUTS -> {
+                return onShortcutsKey(event, state);
             }
-            if (event instanceof final MouseEvent pickMouse) {
-                return onPickerMouse(pickMouse, state);
+            case SUBAGENTS -> {
+                return onSubagentsKey(event, state);
             }
-            if (event instanceof final KeyEvent pickKey) {
-                if (!state.picker.confirm(pickKey)) {
+            case SEARCH -> {
+                return onSearchKey(event, state);
+            }
+            case ERROR -> {
+                return onErrorKey(event, runner, state);
+            }
+            case NOTIFICATION -> {
+                return onNotificationKey(event, runner, state);
+            }
+            case EDIT_PLAN -> {
+                if (event instanceof final MouseEvent editMouse) {
+                    return onEditPlanMouse(editMouse, state);
+                }
+                return event instanceof final KeyEvent editKey && onEditPlanKey(editKey, runner, state);
+            }
+            case FEEDBACK -> {
+                return onFeedbackKey(event, runner, state);
+            }
+            case PICKER -> {
+                if (event instanceof final MouseEvent pickMouse) {
+                    return onPickerMouse(pickMouse, state);
+                }
+                if (event instanceof final KeyEvent pickKey && !state.picker.confirm(pickKey)) {
                     state.picker.stroke(pickKey, scrollService);
                 }
+                return true;
             }
-            return true;
+            case APPROVAL, BTW, EXECUTING_TOOLS, NONE -> {
+                // These overlays do not intercept ordinary mouse events.
+            }
         }
         if (event instanceof final MouseEvent mouse) {
             // the wheel is already routed to the topmost scrollable view by scrollTopOverlay
@@ -2345,7 +2346,7 @@ public class TuiCommand implements Runnable {
         if (!(event instanceof final KeyEvent key)) {
             return false;
         }
-        if (!state.approvals.isEmpty()) {
+        if (overlay == Overlay.APPROVAL) {
             final var approval = state.approvals.peek();
             if (key.isConfirm()) {
                 acknowledgeInteraction(state);
@@ -2372,10 +2373,10 @@ public class TuiCommand implements Runnable {
             }
             return true;
         }
-        if (state.btw != null) {
+        if (overlay == Overlay.BTW) {
             return onBtwKey(key, runner, state);
         }
-        if (state.executingTools != null) {
+        if (overlay == Overlay.EXECUTING_TOOLS) {
             onExecutingToolsKey(key, state);
             return true;
         }
@@ -4256,7 +4257,68 @@ public class TuiCommand implements Runnable {
         return -1;
     }
 
-    private boolean scrollTopOverlay(final MouseEvent wheel, final UiState state) {
+    private enum Overlay {
+        TOOL_OUTPUT,
+        TABS,
+        SHORTCUTS,
+        SUBAGENTS,
+        SEARCH,
+        ERROR,
+        NOTIFICATION,
+        EDIT_PLAN,
+        FEEDBACK,
+        PICKER,
+        APPROVAL,
+        BTW,
+        EXECUTING_TOOLS,
+        NONE
+    }
+
+    /** Input and scroll share this order; a non-scrolling overlay still owns scroll gestures. */
+    private Overlay focusedOverlay(final UiState state) {
+        if (state.toolOverlay != null) {
+            return Overlay.TOOL_OUTPUT;
+        }
+        if (tabManager.isListOpen()) {
+            return Overlay.TABS;
+        }
+        if (state.shortcutsOpen) {
+            return Overlay.SHORTCUTS;
+        }
+        if (state.subagentsOverlay != null) {
+            return Overlay.SUBAGENTS;
+        }
+        if (state.searchOpen) {
+            return Overlay.SEARCH;
+        }
+        if (state.errorDetail != null && state.errorOpen) {
+            return Overlay.ERROR;
+        }
+        if (state.notificationDetail != null) {
+            return Overlay.NOTIFICATION;
+        }
+        if (state.editPlan != null) {
+            return Overlay.EDIT_PLAN;
+        }
+        if (state.feedbackPrompt != null) {
+            return Overlay.FEEDBACK;
+        }
+        if (state.picker != null) {
+            return Overlay.PICKER;
+        }
+        if (!state.approvals.isEmpty()) {
+            return Overlay.APPROVAL;
+        }
+        if (state.btw != null) {
+            return Overlay.BTW;
+        }
+        if (state.executingTools != null) {
+            return Overlay.EXECUTING_TOOLS;
+        }
+        return Overlay.NONE;
+    }
+
+    private boolean scrollTopOverlay(final MouseEvent wheel, final UiState state, final Overlay overlay) {
         final var delta = scrollService.wheelDelta(wheel);
         if (delta == 0) {
             return false;
@@ -4269,67 +4331,58 @@ public class TuiCommand implements Runnable {
         state.hoverQuotaRect = null;
         state.hoverContextSize = null;
         state.hoverToolCard = -1L;
-        if (!scrollOverlay(state, delta, false)) {
-            if (state.inputZone != null
-                    && state.inputZone.contains(wheel.x(), wheel.y())
-                    && visualRows(state.input, state.inputZone.width()) > state.inputZone.height()) {
-                // wheel over an overflowing prompt scrolls it instead of the transcript
-                inputScrollBy(state, delta, state.inputZone.width(), state.inputZone.height());
-            } else {
-                scrollTranscript(state, delta);
-            }
+        if (overlay != Overlay.NONE) {
+            scrollOverlay(state, overlay, delta, false);
+        } else if (state.inputZone != null
+                && state.inputZone.contains(wheel.x(), wheel.y())
+                && visualRows(state.input, state.inputZone.width()) > state.inputZone.height()) {
+            // wheel over an overflowing prompt scrolls it instead of the transcript
+            inputScrollBy(state, delta, state.inputZone.width(), state.inputZone.height());
+        } else {
+            scrollTranscript(state, delta);
         }
         return true;
     }
 
-    /** Routes relative scrolling or an absolute boundary jump to the focused overlay, if any. */
-    private boolean scrollOverlay(final UiState state, final int amount, final boolean jump) {
+    /** Routes relative scrolling or an absolute boundary jump to the focused overlay. */
+    private void scrollOverlay(final UiState state, final Overlay overlay, final int amount, final boolean jump) {
         // Renderers clamp the requested offset to the height of the current content.
         final IntUnaryOperator offset = current -> jump ? amount : scrollService.apply(current, amount);
-        if (state.toolOverlay != null) {
-            setToolOverlayScroll(state, offset.applyAsInt(state.toolOverlay.scroll()));
-        } else if (tabManager.isListOpen()) {
-            tabManager.listScroll(offset.applyAsInt(tabManager.listScroll()));
-        } else if (state.shortcutsOpen) {
-            state.shortcutsScroll = offset.applyAsInt(state.shortcutsScroll);
-        } else if (state.subagentsOverlay != null) {
-            state.subagentsScroll = offset.applyAsInt(state.subagentsScroll);
-        } else if (state.searchOpen) {
-            // single line search bar: nothing to scroll
-        } else if (state.errorDetail != null && state.errorOpen) {
-            state.errorScroll = offset.applyAsInt(state.errorScroll);
-        } else if (state.notificationDetail != null) {
-            state.notificationScroll = offset.applyAsInt(state.notificationScroll);
-        } else if (state.editPlan != null) {
-            // two buttons, no scrollable body
-        } else if (state.feedbackPrompt != null) {
-            final var prompt = state.feedbackPrompt;
-            // when the question/summary overflows the capped modal, the wheel scrolls it (its
-            // tail must stay reachable); otherwise it keeps the legacy behaviour of scrolling
-            // through the option selection
-            if (prompt.questionMaxScroll() > 0) {
-                prompt.questionScroll(offset.applyAsInt(prompt.questionScroll()));
-            } else if (!jump && prompt.tab() < prompt.questions().size()) {
-                moveOption(prompt, prompt.tab(), amount);
+        switch (overlay) {
+            case TOOL_OUTPUT -> setToolOverlayScroll(state, offset.applyAsInt(state.toolOverlay.scroll()));
+            case TABS -> tabManager.listScroll(offset.applyAsInt(tabManager.listScroll()));
+            case SHORTCUTS -> state.shortcutsScroll = offset.applyAsInt(state.shortcutsScroll);
+            case SUBAGENTS -> state.subagentsScroll = offset.applyAsInt(state.subagentsScroll);
+            case ERROR -> state.errorScroll = offset.applyAsInt(state.errorScroll);
+            case NOTIFICATION -> state.notificationScroll = offset.applyAsInt(state.notificationScroll);
+            case FEEDBACK -> {
+                final var prompt = state.feedbackPrompt;
+                // Scroll the overflowing question/summary first; otherwise the wheel moves the option selection.
+                if (prompt.questionMaxScroll() > 0) {
+                    prompt.questionScroll(offset.applyAsInt(prompt.questionScroll()));
+                } else if (!jump && prompt.tab() < prompt.questions().size()) {
+                    moveOption(prompt, prompt.tab(), amount);
+                }
             }
-        } else if (state.picker != null) {
-            if (jump) {
-                state.picker.selectBoundary(amount == 0);
-            } else {
-                state.picker.move(amount);
+            case PICKER -> {
+                if (jump) {
+                    state.picker.selectBoundary(amount == 0);
+                } else {
+                    state.picker.move(amount);
+                }
             }
-        } else if (!state.approvals.isEmpty()) {
-            final var approval = state.approvals.peek();
-            approval.detailScroll(offset.applyAsInt(approval.detailScroll()));
-        } else if (state.btw != null) {
-            state.btw = withBtwScroll(state.btw, offset.applyAsInt(state.btw.scroll()));
-        } else if (state.executingTools != null) {
-            state.executingTools = new UiState.ExecutingToolsOverlay(
-                    state.executingTools.content(), offset.applyAsInt(state.executingTools.scroll()));
-        } else {
-            return false;
+            case APPROVAL -> {
+                final var approval = state.approvals.peek();
+                approval.detailScroll(offset.applyAsInt(approval.detailScroll()));
+            }
+            case BTW -> state.btw = withBtwScroll(state.btw, offset.applyAsInt(state.btw.scroll()));
+            case EXECUTING_TOOLS ->
+                state.executingTools = new UiState.ExecutingToolsOverlay(
+                        state.executingTools.content(), offset.applyAsInt(state.executingTools.scroll()));
+            case SEARCH, EDIT_PLAN, NONE -> {
+                // No scrollable body.
+            }
         }
-        return true;
     }
 
     /** Scrolls the conversation, keeping the "user browsed" flag in sync so auto-follow re-arms at the bottom. */
@@ -4953,20 +5006,7 @@ public class TuiCommand implements Runnable {
     }
 
     private boolean fileLinksBlocked(final UiState state) {
-        return hiddenInteraction.get() != null
-                || state.toolOverlay != null
-                || tabManager.isListOpen()
-                || state.shortcutsOpen
-                || state.subagentsOverlay != null
-                || state.searchOpen
-                || (state.errorDetail != null && state.errorOpen)
-                || state.notificationDetail != null
-                || state.editPlan != null
-                || state.feedbackPrompt != null
-                || state.picker != null
-                || !state.approvals.isEmpty()
-                || state.btw != null
-                || state.executingTools != null;
+        return hiddenInteraction.get() != null || focusedOverlay(state) != Overlay.NONE;
     }
 
     private void openLocalFile(final LocalFileLink link, final UiState state) {
@@ -8940,8 +8980,8 @@ public class TuiCommand implements Runnable {
     /**
      * Mouse handling shared by the modal dialogs (tool output, error details).
      * <p>
-     * The wheel never reaches here - {@link #scrollTopOverlay(MouseEvent, UiState)} routed
-     * it to the topmost scrollable view first - so the remaining events are only the
+     * The wheel never reaches here - {@link #scrollTopOverlay} routed it to the focused view
+     * first - so the remaining events are only the
      * selection gestures. They are forwarded to the global selection engine instead of
      * being dropped: {@link #modal(dev.tamboui.terminal.Frame, Rect, String, Color)}
      * registers the dialog area as a copy zone precisely so a drag started on it stays

@@ -271,8 +271,13 @@ public final class BestieConfigurationMerger {
         }
         final var bestie = object(document.get("bestie"));
         unknown(bestie, BESTIE_KEYS);
-        BestieManagementChatConfiguration.from(bestie);
-        BestieJwtConfiguration.from(bestie);
+        // Validate even settings that are wholly overridden by the other layer.
+        if (bestie.containsKey("management")) {
+            BestieWebConfiguration.chat(bestie);
+        }
+        if (bestie.containsKey("jwt")) {
+            BestieWebConfiguration.jwt(bestie);
+        }
         if (bestie.containsKey("customTools")) {
             final var customTools = object(bestie.get("customTools"));
             unknown(customTools, Set.of("enabled"));

@@ -18,6 +18,7 @@ package io.yupiik.ai.mcp.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import io.yupiik.ai.sse.SseLineParser.Event;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -54,7 +55,7 @@ class McpSseReaderTest {
             assertEquals("MCP SSE event exceeds maximum size", error.getMessage());
         }
         try (final var input = new ByteArrayInputStream((wire + "\n\n").getBytes(StandardCharsets.UTF_8))) {
-            assertEquals(new McpSseReader.Event("message", "\n12345678\n123456"), new McpSseReader(input, 16).next());
+            assertEquals(new Event("message", "\n12345678\n123456"), new McpSseReader(input, 16).next());
         }
     }
 
@@ -79,8 +80,8 @@ class McpSseReaderTest {
                 "");
         try (final var input = new ByteArrayInputStream(wire.getBytes(StandardCharsets.UTF_8))) {
             final var reader = new McpSseReader(input, 1024);
-            assertEquals(new McpSseReader.Event("message", "first\n second"), reader.next());
-            assertEquals(new McpSseReader.Event("message", ""), reader.next());
+            assertEquals(new Event("message", "first\n second"), reader.next());
+            assertEquals(new Event("message", ""), reader.next());
             assertNull(reader.next());
         }
     }
@@ -90,8 +91,8 @@ class McpSseReaderTest {
         final var wire = "\uFEFFevent: custom\ndata: one\n\n\uFEFFdata: ignored\ndata: two\n\n";
         try (final var input = new ByteArrayInputStream(wire.getBytes(StandardCharsets.UTF_8))) {
             final var reader = new McpSseReader(input, 1024);
-            assertEquals(new McpSseReader.Event("custom", "one"), reader.next());
-            assertEquals(new McpSseReader.Event("message", "two"), reader.next());
+            assertEquals(new Event("custom", "one"), reader.next());
+            assertEquals(new Event("message", "two"), reader.next());
             assertNull(reader.next());
         }
     }

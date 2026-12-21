@@ -33,12 +33,12 @@ public final class BestieLoadedConfigurationValidation {
         final var issues = new ArrayList<String>();
         final var bestie = section(document, "bestie", issues);
         try {
-            BestieManagementChatConfiguration.from(bestie);
+            BestieWebConfiguration.chat(bestie);
         } catch (final IllegalArgumentException invalid) {
             issues.add("Invalid bestie.management.chat settings; use AUTO or a boolean and exact route IDs.");
         }
         try {
-            BestieJwtConfiguration.from(bestie);
+            BestieWebConfiguration.jwt(bestie);
         } catch (final IllegalArgumentException invalid) {
             issues.add(invalid.getMessage()); // JWT validation errors contain paths, not input values.
         }

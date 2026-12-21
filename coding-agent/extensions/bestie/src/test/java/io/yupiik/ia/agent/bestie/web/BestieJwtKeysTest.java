@@ -23,7 +23,6 @@ import java.security.interfaces.RSAPublicKey;
 import java.time.Clock;
 import java.util.Base64;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -103,7 +102,14 @@ class BestieJwtKeysTest {
     }
 
     private static BestieJwtConfiguration configuration(final Path path) {
-        return BestieJwtConfiguration.from(Map.of("jwt", Map.of("privateKeyFile", path.toString())));
+        final var defaults = new BestieJwtConfiguration();
+        return new BestieJwtConfiguration(
+                defaults.issuer(),
+                defaults.algorithm(),
+                defaults.accessLifetime(),
+                defaults.refreshLifetime(),
+                defaults.stateless(),
+                path.toString());
     }
 
     private static String pem(final PrivateKey key) {

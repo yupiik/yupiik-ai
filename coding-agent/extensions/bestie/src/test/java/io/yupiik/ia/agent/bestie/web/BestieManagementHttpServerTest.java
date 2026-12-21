@@ -7,11 +7,11 @@
 package io.yupiik.ia.agent.bestie.web;
 
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.yupiik.fusion.json.JsonMapper;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.report.ArtifactTestSupport;
 import io.yupiik.ia.agent.bestie.ui.BestieManagement;
 import io.yupiik.ia.agent.bestie.ui.BestieUiResources;
@@ -82,9 +82,7 @@ class BestieManagementHttpServerTest {
         }));
         // Even a caller capability permitting ordinary RPC/streams must not create those endpoints.
         try (final var capabilities = new BestieAccessCapabilities(
-                        Clock.systemUTC(),
-                        Set.of("manage", "rpc", "stream"),
-                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
+                        Clock.systemUTC(), Set.of("manage", "rpc", "stream"), statefulJwt());
                 final var server = new BestieManagementHttpServer(
                         "127.0.0.1", 0, management, owner, capabilities, resources(), mapper);
                 final var client = HttpClient.newHttpClient()) {

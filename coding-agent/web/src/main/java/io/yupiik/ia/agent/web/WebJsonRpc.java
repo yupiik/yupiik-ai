@@ -247,7 +247,7 @@ public class WebJsonRpc {
                             + " windowBlocks events immediately before that, plus the new cumulative loaded count the"
                             + " client should treat as the refreshed cursor. The full replay is cached per session and"
                             + " rebuilt when the persisted message count or latest invocation markers change.")
-    public Map<String, Object> loadEarlier(
+    public EarlierPage loadEarlier(
             @JsonRpcParam(required = true, documentation = "Session id.") final String sessionId,
             @JsonRpcParam(
                             required = true,
@@ -259,8 +259,11 @@ public class WebJsonRpc {
         final var end = Math.max(0, total - excludeFromTail);
         final var from = Math.max(0, end - webConf.windowBlocks());
         final var slice = events.subList(from, end);
-        return Map.of("events", slice, "loaded", total - from);
+        return new EarlierPage(slice, total - from);
     }
+
+    @JsonModel
+    public record EarlierPage(List<WebEventDto> events, int loaded) {}
 
     /** Full replay cached by message count and display lifecycle state, including event-only appends. */
     private List<WebEventDto> replayedCache(final String sessionId) {

@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.yupiik.fusion.json.internal.JsonMapperImpl;
@@ -143,10 +144,7 @@ class BestieAccessCapabilitiesTest {
 
     @Test
     void concurrentRefreshHasExactlyOneWinner() throws Exception {
-        try (final var credentials = new BestieAccessCapabilities(
-                        Clock.systemUTC(),
-                        Set.of("manage"),
-                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
+        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), statefulJwt());
                 final var workers = Executors.newFixedThreadPool(2)) {
             final var issued = credentials.exchange(credentials.createPairing());
             final var authorization = "Bearer " + issued.refreshToken();

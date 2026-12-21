@@ -16,6 +16,7 @@
 package io.yupiik.fusion.a2a.client;
 
 import io.yupiik.ai.sse.SseLineParser;
+import io.yupiik.fusion.a2a.model.JsonRpcStreamMessage;
 import io.yupiik.fusion.a2a.model.StreamResponse;
 import io.yupiik.fusion.json.JsonMapper;
 import java.util.Map;
@@ -89,10 +90,15 @@ class StreamSubscriber implements Flow.Subscriber<String> {
         if (!(payload instanceof Map<?, ?> map)) {
             return;
         }
-        // the JSON-RPC binding wraps every event in the envelope of the originating request
-        final var event = map.containsKey("jsonrpc") ? map.get("result") : map;
+        // Pick the binding by member presence, regardless of key order. Decode the event from the wire, not a
+        // reserialized map. As before, only a non-null result is dispatched for JSON-RPC.
+        final var event = map.containsKey("jsonrpc")
+                ? (map.get("result") == null
+                        ? null
+                        : jsons.fromString(JsonRpcStreamMessage.class, json).result())
+                : jsons.fromString(StreamResponse.class, json);
         if (event != null) {
-            onEvent.accept(jsons.fromString(StreamResponse.class, jsons.toString(event)));
+            onEvent.accept(event);
         }
     }
 }

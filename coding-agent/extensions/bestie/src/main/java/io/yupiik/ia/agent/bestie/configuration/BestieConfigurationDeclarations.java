@@ -6,8 +6,16 @@
  */
 package io.yupiik.ia.agent.bestie.configuration;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_ACCESS_LIFETIME_ISO;
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_ALGORITHM_NAME;
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_ISSUER;
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_PRIVATE_KEY_FILE;
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_REFRESH_LIFETIME_ISO;
+import static io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.DEFAULT_STATELESS;
+
 import io.yupiik.fusion.framework.build.api.configuration.ConfigurationModel;
 import io.yupiik.fusion.framework.build.api.configuration.Property;
+import io.yupiik.fusion.framework.build.api.configuration.RootConfiguration;
 import io.yupiik.fusion.framework.build.api.json.JsonModel;
 import io.yupiik.ia.agent.bestie.git.BestieGitPolicy;
 import io.yupiik.ia.agent.bestie.runtime.BestieWorkerCredentials.Reference;
@@ -48,26 +56,36 @@ public record BestieConfigurationDeclarations(
 
         @Property(documentation = "Global JWT policy for all Bestie web listeners. Not configurable per project.")
         Jwt jwt) {
-    /** Schema metadata; the document parser validates the ISO-8601 strings and produces typed durations. */
+    /** Fusion binds the ISO-8601 strings; the JWT policy converts and validates the typed durations. */
     @JsonModel
+    @RootConfiguration("bestie.jwt")
     public record Jwt(
-            @Property(defaultValue = "bestie", documentation = "JWT issuer, without whitespace or controls.")
+            @Property(
+                    defaultValue = "\"" + DEFAULT_ISSUER + "\"",
+                    documentation = "JWT issuer, without whitespace or controls.")
             String issuer,
 
-            @Property(defaultValue = "RS256", documentation = "RSA signing algorithm.")
+            @Property(
+                    defaultValue = "io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration.Algorithm."
+                            + DEFAULT_ALGORITHM_NAME,
+                    documentation = "RSA signing algorithm.")
             BestieJwtConfiguration.Algorithm algorithm,
 
-            @Property(defaultValue = "PT1H", documentation = "Access lifetime as a positive ISO-8601 duration.")
+            @Property(
+                    defaultValue = "\"" + DEFAULT_ACCESS_LIFETIME_ISO + "\"",
+                    documentation = "Access lifetime as a positive ISO-8601 duration.")
             String accessLifetime,
 
-            @Property(defaultValue = "P7D", documentation = "Refresh lifetime as a positive ISO-8601 duration.")
+            @Property(
+                    defaultValue = "\"" + DEFAULT_REFRESH_LIFETIME_ISO + "\"",
+                    documentation = "Refresh lifetime as a positive ISO-8601 duration.")
             String refreshLifetime,
 
-            @Property(defaultValue = "true", documentation = "Whether to use stateless JWT sessions.")
+            @Property(defaultValue = "" + DEFAULT_STATELESS, documentation = "Whether to use stateless JWT sessions.")
             boolean stateless,
 
             @Property(
-                    defaultValue = "",
+                    defaultValue = "\"" + DEFAULT_PRIVATE_KEY_FILE + "\"",
                     documentation = "Absolute path to the RSA signing key, or empty for an ephemeral key.")
             String privateKeyFile) {}
 
