@@ -157,7 +157,8 @@ public final class BestieReportViewer implements AutoCloseable {
         if (configuration.localhostBrowser() != (verifier != null)) {
             throw new IllegalArgumentException("Daemon report viewer requires report accounts");
         }
-        capabilities = verifier == null ? new BestieAccessCapabilities(clock, Set.of("reports.read"), false, jwt) : null;
+        capabilities =
+                verifier == null ? new BestieAccessCapabilities(clock, Set.of("reports.read"), false, jwt) : null;
         sessions = vault == null ? null : new BestieVaultSessions(clock, vault, managementEnabled, jwt);
         final var basic = verifier == null ? null : new BasicAccess(verifier, clock, configuration);
         final var authority =

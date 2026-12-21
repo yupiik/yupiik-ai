@@ -123,7 +123,6 @@ public class ConversationTranscript {
     /** A captured child answer can have a different speaker label at every turn. */
     public static final String ASSISTANT_TURN_BEGIN = "<!-- yca:assistant-turn -->";
 
-
     /** Display-only role boundary for report headers whose child label differs from the parent. */
     public static final String ASSISTANT_REPORT_BEGIN = "<!-- yca:assistant-report -->";
     /**

@@ -54,8 +54,9 @@ public record BestieJwtConfiguration(
     public BestieJwtConfiguration {
         if (issuer == null
                 || issuer.isEmpty()
-                || issuer.codePoints().anyMatch(c ->
-                        Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c))) {
+                || issuer.codePoints()
+                        .anyMatch(c ->
+                                Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c))) {
             throw new IllegalArgumentException(PATH + ".issuer must be nonempty and contain no whitespace or controls");
         }
         if (algorithm == null) {
@@ -91,6 +92,7 @@ public record BestieJwtConfiguration(
                 stateless(jwt),
                 string(jwt, "privateKeyFile", ""));
     }
+
     private static boolean stateless(final Map<String, Object> jwt) {
         if (jwt.getOrDefault("stateless", true) instanceof Boolean value) {
             return value;
@@ -108,7 +110,6 @@ public record BestieJwtConfiguration(
         }
         throw new IllegalArgumentException(PATH + ".privateKeyFile must be empty or an absolute path");
     }
-
 
     private static String string(final Map<String, Object> jwt, final String key, final String defaultValue) {
         if (jwt.getOrDefault(key, defaultValue) instanceof String value) {
@@ -135,7 +136,8 @@ public record BestieJwtConfiguration(
                 || duration.getSeconds() <= 0
                 || duration.getNano() != 0
                 || duration.getSeconds() > Long.MAX_VALUE / 1_000) {
-            throw new IllegalArgumentException(PATH + '.' + key + " must be a positive, in-range whole-second duration");
+            throw new IllegalArgumentException(
+                    PATH + '.' + key + " must be a positive, in-range whole-second duration");
         }
     }
 

@@ -40,7 +40,8 @@ class BestieJwtKeysTest {
         final var path = Files.writeString(directory.resolve("rsa.pem"), pem(expected.getPrivate()));
 
         final var actual = BestieJwtKeys.load(configuration(path));
-        assertArrayEquals(expected.getPrivate().getEncoded(), actual.getPrivate().getEncoded());
+        assertArrayEquals(
+                expected.getPrivate().getEncoded(), actual.getPrivate().getEncoded());
         assertArrayEquals(expected.getPublic().getEncoded(), actual.getPublic().getEncoded());
     }
 
@@ -49,7 +50,8 @@ class BestieJwtKeysTest {
         final var generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         final var config = configuration(Files.writeString(
-                directory.resolve("session.pem"), pem(generator.generateKeyPair().getPrivate())));
+                directory.resolve("session.pem"),
+                pem(generator.generateKeyPair().getPrivate())));
         final var clock = Clock.systemUTC();
         final var scope = Set.of("manage", "configure");
         final BestieAccessCapabilities.Paired issued;
@@ -71,8 +73,10 @@ class BestieJwtKeysTest {
     @Test
     void generatesFresh2048BitRsaKeysWhenUnconfigured() {
         final var configuration = new BestieJwtConfiguration();
-        final var first = assertInstanceOf(RSAPublicKey.class, BestieJwtKeys.load(configuration).getPublic());
-        final var second = assertInstanceOf(RSAPublicKey.class, BestieJwtKeys.load(configuration).getPublic());
+        final var first = assertInstanceOf(
+                RSAPublicKey.class, BestieJwtKeys.load(configuration).getPublic());
+        final var second = assertInstanceOf(
+                RSAPublicKey.class, BestieJwtKeys.load(configuration).getPublic());
         assertEquals(2048, first.getModulus().bitLength());
         assertEquals(2048, second.getModulus().bitLength());
         assertNotEquals(first.getModulus(), second.getModulus());
@@ -85,11 +89,14 @@ class BestieJwtKeysTest {
         final var rsa = KeyPairGenerator.getInstance("RSA");
         rsa.initialize(1024);
         final var malformed = Files.writeString(directory.resolve("malformed.pem"), "not a private key");
-        final var nonRsa = Files.writeString(directory.resolve("ec.pem"), pem(ec.generateKeyPair().getPrivate()));
-        final var weak = Files.writeString(directory.resolve("weak.pem"), pem(rsa.generateKeyPair().getPrivate()));
+        final var nonRsa = Files.writeString(
+                directory.resolve("ec.pem"), pem(ec.generateKeyPair().getPrivate()));
+        final var weak = Files.writeString(
+                directory.resolve("weak.pem"), pem(rsa.generateKeyPair().getPrivate()));
 
         for (final var path : List.of(directory.resolve("missing.pem"), directory, malformed, nonRsa, weak)) {
-            final var error = assertThrows(IllegalArgumentException.class, () -> BestieJwtKeys.load(configuration(path)));
+            final var error =
+                    assertThrows(IllegalArgumentException.class, () -> BestieJwtKeys.load(configuration(path)));
             assertTrue(error.getMessage().contains("bestie.jwt.privateKeyFile"));
             assertNull(error.getCause());
         }

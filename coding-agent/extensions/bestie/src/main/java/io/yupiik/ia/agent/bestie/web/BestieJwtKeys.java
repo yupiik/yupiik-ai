@@ -51,6 +51,7 @@ final class BestieJwtKeys {
             // Loader exceptions can include the private key contents. Do not retain them as causes.
         }
         throw new IllegalArgumentException(
-                "bestie.jwt.privateKeyFile must point to a readable RSA private key of at least " + RSA_KEY_BITS + " bits");
+                "bestie.jwt.privateKeyFile must point to a readable RSA private key of at least " + RSA_KEY_BITS
+                        + " bits");
     }
 }

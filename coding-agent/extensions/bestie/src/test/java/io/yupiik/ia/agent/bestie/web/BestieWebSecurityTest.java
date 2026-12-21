@@ -15,6 +15,7 @@ import io.yupiik.fusion.httpserver.jre.JreHttpServer;
 import io.yupiik.fusion.httpserver.jre.JreHttpServerConfiguration;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.report.ArtifactTestSupport;
 import io.yupiik.ia.agent.web.JreAccessLogger;
 import io.yupiik.ia.agent.web.WebEndpointDispatcher;
@@ -26,7 +27,6 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -63,8 +63,10 @@ class BestieWebSecurityTest {
     void realDispatcherRequiresPairingForRpcSseAndManagement(final boolean logging) throws Exception {
         final var dispatched = new AtomicInteger();
         final var port = new AtomicInteger();
-        final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("rpc", "stream", "manage"),
-                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
+        final var credentials = new BestieAccessCapabilities(
+                Clock.systemUTC(),
+                Set.of("rpc", "stream", "manage"),
+                BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
         try (final var logs = new AccessLogs();
                 final var client = HttpClient.newHttpClient()) {
             final var security = new BestieWebSecurity(credentials, List.of(), mapper);

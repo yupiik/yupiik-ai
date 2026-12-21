@@ -5987,7 +5987,8 @@ public class TuiCommand implements Runnable {
     }
 
     // A null region starts a child scope and, if needed, draws its fallback label.
-    private record ScopedRegion(InlineSubagents.Section child, ConversationTranscript.Region region, boolean fallback) {}
+    private record ScopedRegion(
+            InlineSubagents.Section child, ConversationTranscript.Region region, boolean fallback) {}
 
     private ContentResult layoutContent(
             final String md, final int width, final UiState state, final List<InlineSubagents.Section> children) {
@@ -6064,11 +6065,12 @@ public class TuiCommand implements Runnable {
                 continue;
             }
             // Tool/thinking-only captures have no answer header to carry the name yet.
-            final var hasAnswer = visible.stream().anyMatch(region -> !region.thought()
-                    && !region.tool()
-                    && !region.log()
-                    && (region.text().contains(ConversationTranscript.ASSISTANT_TURN_BEGIN + '\n')
-                            || region.text().contains(ConversationTranscript.ASSISTANT_REPORT_BEGIN + '\n')));
+            final var hasAnswer = visible.stream()
+                    .anyMatch(region -> !region.thought()
+                            && !region.tool()
+                            && !region.log()
+                            && (region.text().contains(ConversationTranscript.ASSISTANT_TURN_BEGIN + '\n')
+                                    || region.text().contains(ConversationTranscript.ASSISTANT_REPORT_BEGIN + '\n')));
             regions.add(new ScopedRegion(child, null, !hasAnswer));
             visible.forEach(region -> regions.add(new ScopedRegion(child, region, false)));
         }

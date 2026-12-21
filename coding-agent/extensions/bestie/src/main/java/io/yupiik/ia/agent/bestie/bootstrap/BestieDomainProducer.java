@@ -160,7 +160,9 @@ public class BestieDomainProducer {
     @ApplicationScoped
     public BestieAccessCapabilities webCapabilities(final Clock clock, final BestieConfigurationService configuration) {
         return new BestieAccessCapabilities(
-                clock, Set.of("rpc", "stream", "manage", "configure"), configuration.resolve().jwt());
+                clock,
+                Set.of("rpc", "stream", "manage", "configure"),
+                configuration.resolve().jwt());
     }
 
     /** OS-private local home establishes the one local owner; HTTP still requires pairing.

@@ -19,6 +19,7 @@ import io.yupiik.fusion.framework.api.container.FusionModule;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
 import io.yupiik.fusion.json.JsonMapper;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.runtime.BestieWorkerCredentials;
 import io.yupiik.ia.agent.bestie.runtime.TaskSecretReferences;
 import io.yupiik.ia.agent.bestie.secrets.BestieVaultConfiguration;
@@ -41,7 +42,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -283,9 +283,10 @@ class BestieSecretsJoinedJourneyTest {
         private final BestieVaultService service;
         private final BestieVaultPrompts prompts;
         private final JsonMapper mapper;
-        private final BestieAccessCapabilities capabilities =
-                new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"),
-                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
+        private final BestieAccessCapabilities capabilities = new BestieAccessCapabilities(
+                Clock.systemUTC(),
+                Set.of("manage"),
+                BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
         private final BestieManagementHttpServer server;
         private final HttpClient client =
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();

@@ -8370,17 +8370,20 @@ class TuiCommandRenderTest {
             tuiRef.get().dispatch(new PasteEvent("/subagent-output inline"));
             tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
 
-            shellRegistry.onEvent(new AgentEvent.ToolStarted(
-                    "test_tool", "{}", 1L, sessionId, child.id(), name, eventWorkdir));
+            shellRegistry.onEvent(
+                    new AgentEvent.ToolStarted("test_tool", "{}", 1L, sessionId, child.id(), name, eventWorkdir));
             awaitText("test_tool");
             awaitText(name);
             shellRegistry.onEvent(new AgentEvent.ToolFinished(
                     "test_tool", "tool result", true, sessionId, child.id(), name, eventWorkdir));
             shellRegistry.onEvent(
                     new AgentEvent.FeedbackStarted("thinking", 1_000L, sessionId, child.id(), name, eventWorkdir));
-            shellRegistry.onEvent(new AgentEvent.ThinkingDelta("child reasoning", sessionId, child.id(), name, eventWorkdir));
+            shellRegistry.onEvent(
+                    new AgentEvent.ThinkingDelta("child reasoning", sessionId, child.id(), name, eventWorkdir));
             awaitText("child reasoning");
-            assertEquals(1, backend.text().lines().filter(line -> line.contains(name)).count());
+            assertEquals(
+                    1,
+                    backend.text().lines().filter(line -> line.contains(name)).count());
 
             shellRegistry.onEvent(
                     new AgentEvent.FeedbackStarted("text", 2_000L, sessionId, child.id(), name, eventWorkdir));
@@ -8390,12 +8393,16 @@ class TuiCommandRenderTest {
             awaitText(header);
             awaitText("child answer");
             awaitNoText("Subagent:");
-            assertEquals(1, backend.text().lines().filter(line -> line.contains(name)).count());
+            assertEquals(
+                    1,
+                    backend.text().lines().filter(line -> line.contains(name)).count());
             final var accent = Color.hex("#9d7cd8").toRgb();
             final var row = rowOf(header);
             final var column = columnOfLineContaining(header);
             assertEquals(accent, backend.fg(column, row).orElseThrow().toRgb());
-            assertEquals(accent, backend.fg(column + label.length() + 3, row).orElseThrow().toRgb());
+            assertEquals(
+                    accent,
+                    backend.fg(column + label.length() + 3, row).orElseThrow().toRgb());
 
             tuiRef.get().dispatch(new PasteEvent("/subagent-output separate"));
             tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));

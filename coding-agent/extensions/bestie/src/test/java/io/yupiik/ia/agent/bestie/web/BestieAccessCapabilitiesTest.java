@@ -41,8 +41,14 @@ class BestieAccessCapabilitiesTest {
         final var configuration =
                 new BestieJwtConfiguration("custom-issuer", algorithm, accessLifetime, refreshLifetime);
         final var sessions = new BestieJwtSessions<String>(
-                clock, "listener", 2, true, it -> true, it -> Map.of(),
-                jwt -> jwt.claim("sub", String.class).orElseThrow(), configuration);
+                clock,
+                "listener",
+                2,
+                true,
+                it -> true,
+                it -> Map.of(),
+                jwt -> jwt.claim("sub", String.class).orElseThrow(),
+                configuration);
         try (final var mapper = new JsonMapperImpl(List.of(), ignored -> Optional.empty())) {
             final var issued = sessions.issue("identity", "identity", Set.of("read"), Set.of());
             final var parts = JWT_SEPARATOR.split(issued.access());
@@ -137,7 +143,9 @@ class BestieAccessCapabilitiesTest {
 
     @Test
     void concurrentRefreshHasExactlyOneWinner() throws Exception {
-        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"),
+        try (final var credentials = new BestieAccessCapabilities(
+                        Clock.systemUTC(),
+                        Set.of("manage"),
                         BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
                 final var workers = Executors.newFixedThreadPool(2)) {
             final var issued = credentials.exchange(credentials.createPairing());

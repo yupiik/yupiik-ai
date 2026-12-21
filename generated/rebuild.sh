@@ -50,7 +50,7 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 scratch=$(mktemp -d "${XDG_RUNTIME_DIR:?A user runtime directory is required}/bb.XXXXXX")
-tmp=$(mktemp -d /tmp/bb.XXXXXX)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/bb.XXXXXX")
 mkdir -m 700 -- "$scratch/home"
 build=(env -u SSH_AUTH_SOCK HOME="$scratch/home" TMPDIR="$tmp" XDG_CONFIG_HOME="$scratch/home/config"
   XDG_RUNTIME_DIR="$scratch" GIT_TERMINAL_PROMPT=0 mvn -B -ntp -Dmaven.build.cache.enabled=false

@@ -50,7 +50,8 @@ class BestieJwtConfigurationTest {
         Files.writeString(directory.resolve("configuration.json"), """
                 {"bestie":{"jwt":{"issuer":"urn:bestie:local","algorithm":"RS384","accessLifetime":"PT20M",
                 "privateKeyFile":%s,"stateless":false}}}
-                """.formatted(support.mapper().toString(keyFile)));
+                """.formatted(
+                        support.mapper().toString(keyFile)));
         final var service = service();
         final var base = service.resolve();
         assertEquals(
@@ -87,12 +88,12 @@ class BestieJwtConfigurationTest {
             for (final var value : List.of("null", "42", "true")) {
                 assertInvalid(merger, "{\"" + field + "\":" + value + '}');
             }
-        for (final var value : List.of("null", "42", "\"false\"", "{}")) {
-            assertInvalid(merger, "{\"stateless\":" + value + '}');
-        }
-        for (final var path : List.of("confidential value/key.pem", " ", "bad\\u0000path")) {
-            assertInvalid(merger, "{\"privateKeyFile\":\"" + path + "\"}");
-        }
+            for (final var value : List.of("null", "42", "\"false\"", "{}")) {
+                assertInvalid(merger, "{\"stateless\":" + value + '}');
+            }
+            for (final var path : List.of("confidential value/key.pem", " ", "bad\\u0000path")) {
+                assertInvalid(merger, "{\"privateKeyFile\":\"" + path + "\"}");
+            }
         }
         for (final var algorithm : List.of("rs256", "HS256", "none", " RS512 ")) {
             assertInvalid(merger, "{\"algorithm\":\"" + algorithm + "\"}");
@@ -123,10 +124,11 @@ class BestieJwtConfigurationTest {
     }
 
     private void assertInvalid(final BestieConfigurationMerger merger, final String section) {
-        final var error = assertThrows(
-                IllegalArgumentException.class, () -> merger.merge(Map.of(), document(section)), section);
+        final var error =
+                assertThrows(IllegalArgumentException.class, () -> merger.merge(Map.of(), document(section)), section);
         assertTrue(
-                error.getMessage().contains("bestie.jwt") || "Configuration null values are not supported".equals(error.getMessage()),
+                error.getMessage().contains("bestie.jwt")
+                        || "Configuration null values are not supported".equals(error.getMessage()),
                 error::getMessage);
         assertFalse(error.getMessage().contains("confidential value"));
     }

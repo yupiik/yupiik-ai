@@ -150,7 +150,8 @@ final class BestieJwtSessions<T> {
             final var jwt = validator.apply(token);
             final var sid = jwt.claim("sid", String.class).orElseThrow();
             if (!audience.equals(jwt.claim("aud", String.class).orElseThrow())
-                    || !(refresh ? "refresh" : "access").equals(jwt.claim("purpose", String.class).orElseThrow())
+                    || !(refresh ? "refresh" : "access")
+                            .equals(jwt.claim("purpose", String.class).orElseThrow())
                     || (grants != null && !grants.containsKey(sid))) {
                 return null;
             }
@@ -164,7 +165,8 @@ final class BestieJwtSessions<T> {
                     jwt.claim("sub", String.class).orElseThrow(),
                     roles(jwt, "roles"),
                     refresh ? roles(jwt, "elevatedRoles") : List.of(),
-                    Instant.ofEpochSecond(jwt.claim("exp", Number.class).orElseThrow().longValue()),
+                    Instant.ofEpochSecond(
+                            jwt.claim("exp", Number.class).orElseThrow().longValue()),
                     null);
         } catch (final RuntimeException invalid) {
             // Fusion errors can include the token.

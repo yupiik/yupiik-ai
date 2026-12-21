@@ -31,10 +31,15 @@ final class BestieVaultSessions {
                 MAX_SESSIONS,
                 true,
                 vault::currentReportIdentity,
-                identity -> Map.of("role", identity.role().name(), "revision", identity.revision().toString()),
+                identity -> Map.of(
+                        "role",
+                        identity.role().name(),
+                        "revision",
+                        identity.revision().toString()),
                 token -> new Pkcs12Vault.ReportIdentity(
                         token.claim("sub", String.class).orElseThrow(),
-                        Pkcs12Vault.ReportRole.valueOf(token.claim("role", String.class).orElseThrow()),
+                        Pkcs12Vault.ReportRole.valueOf(
+                                token.claim("role", String.class).orElseThrow()),
                         UUID.fromString(token.claim("revision", String.class).orElseThrow())),
                 jwt);
     }
@@ -57,7 +62,8 @@ final class BestieVaultSessions {
 
     boolean permits(final String authorization, final String operation) {
         final var access = sessions.access(authorization);
-        return access != null && access.roles().contains(operation)
+        return access != null
+                && access.roles().contains(operation)
                 && ("reports.read".equals(operation) || canManage(access.identity()));
     }
 

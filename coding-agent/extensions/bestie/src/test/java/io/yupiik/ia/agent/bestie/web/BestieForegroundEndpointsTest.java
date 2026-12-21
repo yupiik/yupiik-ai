@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import io.yupiik.fusion.http.server.api.Request;
 import io.yupiik.fusion.http.server.spi.Endpoint;
 import io.yupiik.fusion.json.JsonMapper;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.report.ArtifactTestSupport;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.permissions.ApprovalGate;
@@ -22,7 +23,6 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.HashMap;
 import java.util.List;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -129,7 +129,8 @@ class BestieForegroundEndpointsTest {
             assertEquals(0, journal.snapshot().revision());
             assertStatus(dispatcher, "POST", "send", token, INPUT, 200);
             support.clock().set(support.clock().millis() + 1000);
-            final var refreshed = "Bearer " + credentials.refresh("Bearer " + issued.refreshToken()).accessCapability();
+            final var refreshed = "Bearer "
+                    + credentials.refresh("Bearer " + issued.refreshToken()).accessCapability();
             assertFalse(token.equals(refreshed));
             assertStatus(dispatcher, "POST", "send", refreshed, INPUT, 200);
             assertStatus(dispatcher, "POST", "receipt", refreshed, INPUT, 200);
@@ -146,7 +147,9 @@ class BestieForegroundEndpointsTest {
         final var journal = new BestieJournal(home.resolve("state"));
         final var chat =
                 new BestieForegroundChat(new BestieForegroundReceipts(journal, mapper), () -> fail("No activation"));
-        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"),
+        try (final var credentials = new BestieAccessCapabilities(
+                Clock.systemUTC(),
+                Set.of("manage"),
                 BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))))) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var endpoint = BestieForegroundEndpoints.embedded(chat, credentials, mapper);
@@ -182,7 +185,9 @@ class BestieForegroundEndpointsTest {
                 new BestieForegroundReceipts(journal, mapper), () -> fail("Feedback must not resolve the runtime"));
         final var poll = "{\"requestId\":\"human-request\"}";
         final var answer = "{\"requestId\":\"human-request\",\"challengeId\":\"challenge\",\"answer\":\"Confirm\"}";
-        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"),
+        try (final var credentials = new BestieAccessCapabilities(
+                Clock.systemUTC(),
+                Set.of("manage"),
                 BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))))) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var adapter = BestieForegroundEndpoints.embedded(chat, credentials, mapper);

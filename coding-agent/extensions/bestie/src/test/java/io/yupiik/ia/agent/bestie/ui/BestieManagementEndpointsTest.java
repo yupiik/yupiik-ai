@@ -16,6 +16,7 @@ import io.yupiik.fusion.httpserver.jre.JreHttpServer;
 import io.yupiik.fusion.httpserver.jre.JreHttpServerConfiguration;
 import io.yupiik.ia.agent.bestie.bootstrap.BestieProductProfile;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import io.yupiik.ia.agent.bestie.coordinator.AdmissionRejection;
 import io.yupiik.ia.agent.bestie.inbox.InboxService;
 import io.yupiik.ia.agent.bestie.management.BestieRuns;
@@ -36,7 +37,6 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -383,7 +383,9 @@ class BestieManagementEndpointsTest {
     @Test
     void configurationRequiresSeparatePairingAndExplicitSaveConfirmation(@TempDir final Path home) throws Exception {
         try (final var support = new UiTestSupport(home);
-                final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"),
+                final var credentials = new BestieAccessCapabilities(
+                        support.clock(),
+                        Set.of("manage", "configure"),
                         BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
                 final var client = HttpClient.newHttpClient()) {
             final var calls = new AtomicInteger();
@@ -457,7 +459,9 @@ class BestieManagementEndpointsTest {
     void realAuthenticatedInboxTransportPreservesPresentationRevisionAndIdempotency(@TempDir final Path home)
             throws Exception {
         try (final var support = new UiTestSupport(home);
-                final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage"),
+                final var credentials = new BestieAccessCapabilities(
+                        support.clock(),
+                        Set.of("manage"),
                         BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
                 final var client = HttpClient.newHttpClient()) {
             final var inbox = new InboxService(
