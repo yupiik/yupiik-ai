@@ -44,7 +44,33 @@ public record BestieConfigurationDeclarations(
         Map<String, AutomationDefinition> automations,
 
         @Property(documentation = "Settings for the Bestie management interface.")
-        Management management) {
+        Management management,
+
+        @Property(documentation = "Global JWT policy for all Bestie web listeners. Not configurable per project.")
+        Jwt jwt) {
+    /** Schema metadata; the document parser validates the ISO-8601 strings and produces typed durations. */
+    @JsonModel
+    public record Jwt(
+            @Property(defaultValue = "bestie", documentation = "JWT issuer, without whitespace or controls.")
+            String issuer,
+
+            @Property(defaultValue = "RS256", documentation = "RSA signing algorithm.")
+            BestieJwtConfiguration.Algorithm algorithm,
+
+            @Property(defaultValue = "PT1H", documentation = "Access lifetime as a positive ISO-8601 duration.")
+            String accessLifetime,
+
+            @Property(defaultValue = "P7D", documentation = "Refresh lifetime as a positive ISO-8601 duration.")
+            String refreshLifetime,
+
+            @Property(defaultValue = "true", documentation = "Whether to use stateless JWT sessions.")
+            boolean stateless,
+
+            @Property(
+                    defaultValue = "",
+                    documentation = "Absolute path to the RSA signing key, or empty for an ephemeral key.")
+            String privateKeyFile) {}
+
     @JsonModel
     public record Management(
             @Property(documentation = "Access policy and model route for management chat.")

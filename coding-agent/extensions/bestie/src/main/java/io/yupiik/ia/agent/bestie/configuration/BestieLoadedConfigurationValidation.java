@@ -38,6 +38,11 @@ public final class BestieLoadedConfigurationValidation {
             issues.add("Invalid bestie.management.chat settings; use AUTO or a boolean and exact route IDs.");
         }
         try {
+            BestieJwtConfiguration.from(bestie);
+        } catch (final IllegalArgumentException invalid) {
+            issues.add(invalid.getMessage()); // JWT validation errors contain paths, not input values.
+        }
+        try {
             // Preserve absent optional sections just as the runtime document projection does.
             final var settings = mapper.fromString(BestieConfiguration.class, mapper.toString(bestie));
             new BestieSettingsValidation().validate(settings);

@@ -61,6 +61,7 @@ public final class BestieConfigurationMerger {
             "monitoring",
             "reports",
             "management",
+            "jwt",
             "learning");
     // Only schema-owned objects merge. Opaque maps (headers, tool options, etc.) replace.
     private static final Set<String> OBJECTS = Set.of(
@@ -233,6 +234,7 @@ public final class BestieConfigurationMerger {
                                             "bestie.reports.http",
                                             "bestie.management",
                                             "bestie.management.chat",
+                                            "bestie.jwt",
                                             "bestie.inheritance",
                                             "bestie.projects",
                                             "bestie.executionPolicies",
@@ -270,6 +272,7 @@ public final class BestieConfigurationMerger {
         final var bestie = object(document.get("bestie"));
         unknown(bestie, BESTIE_KEYS);
         BestieManagementChatConfiguration.from(bestie);
+        BestieJwtConfiguration.from(bestie);
         if (bestie.containsKey("customTools")) {
             final var customTools = object(bestie.get("customTools"));
             unknown(customTools, Set.of("enabled"));

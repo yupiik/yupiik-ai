@@ -37,7 +37,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
-import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -54,12 +53,12 @@ public final class BestieManagementChatEndpoints {
     private final JsonMapper mapper;
     private final BestieWebSecurity security;
     private final BestieManagementChat chat;
-    private final BiPredicate<String, String> permits;
+    private final BestieSessionAuthority permits;
     private final Supplier<Policy> policy;
 
     public static Endpoint forListener(
             final JsonMapper mapper,
-            final BiPredicate<String, String> permits,
+            final BestieSessionAuthority permits,
             final BestieConfigurationService configuration,
             final RuntimeContainer container,
             final BestieManagement management,
@@ -213,7 +212,7 @@ public final class BestieManagementChatEndpoints {
     BestieManagementChatEndpoints(
             final JsonMapper mapper,
             final BestieManagementChat chat,
-            final BiPredicate<String, String> permits,
+            final BestieSessionAuthority permits,
             final Supplier<Policy> policy) {
         this.mapper = mapper;
         this.chat = chat;
@@ -323,8 +322,12 @@ public final class BestieManagementChatEndpoints {
         if (selected == null || !selected.allows(admin)) {
             return null;
         }
+        final var session = permits.sessionId().apply(token);
+        if (session == null) {
+            return null;
+        }
         return new BestieManagementChat.Access(
-                binding(token),
+                binding(session),
                 admin,
                 selected.route(),
                 () -> permits.test(token, "reports.read")

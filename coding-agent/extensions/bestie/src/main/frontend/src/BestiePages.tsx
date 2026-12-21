@@ -7,16 +7,18 @@ import { ReportUsersPage } from './ReportUsersPage';
 import { ManagementReportPreview } from './ReportViewer';
 import { knowledgeDraft } from './KnowledgeForm';
 import { LocalTimestamp } from './LocalTimestamp';
+import { managementIdentity as boundedIdentity } from './manageLocation';
 import './BestieOperations.css';
 
 type Pending = { action: Action; command: Command; runInputJson?: string; rowId?: string; lockedTarget?: boolean; original?: Record<string, unknown> };
 type RecoveryReceipt = { actionId: string; command: Command; result: Result };
 type Picker = { kind: PickerKind; select: (id: string) => void; savedId?: string };
 type ConfigurationAccess = { capability?: string; onAccessLost: () => void };
+export type ManagementFilters = { query: string; unreadOnly: boolean; attentionOnly: boolean; preview: boolean };
+type ManagementRouting = { filters: ManagementFilters; updateFilters: (change: Partial<ManagementFilters>, replace?: boolean) => void };
 
 const isDefinitionPage = (page: Page): page is 'tasks' | 'automations' => page === 'tasks' || page === 'automations';
 const isOperationalPage = (page: Page) => page === 'activity' || page === 'runs' || page === 'inbox' || page === 'reports' || page === 'diagnostics';
-const boundedIdentity = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const object = (item: unknown): Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item) ? item as Record<string, unknown> : {};
 const identity = (item: unknown) => typeof item === 'string' && boundedIdentity.test(item) ? item : undefined;
 const runStatus = (status: unknown) => typeof status === 'string' ? status.toLowerCase().replace(/_/g, '-') : '';
@@ -82,31 +84,39 @@ function inboxAttention(fields: Record<string, unknown>): boolean | undefined {
 
 export const pageLabel = (page: Page) => page === 'custom-tools' ? 'Custom tools' : page === 'report-users' ? 'Report users' : page[0].toUpperCase() + page.slice(1);
 
-export function ManagementPage({ page, initialTarget = '', onNavigate, configurationAccess }: { page: Page; initialTarget?: string; onNavigate?: (page: Page, target?: string) => void; configurationAccess?: ConfigurationAccess }) {
-  return <ManagementDestination key={`${page}/${initialTarget}`} page={page} initialTarget={initialTarget} onNavigate={onNavigate} configurationAccess={configurationAccess} />;
+type ManagementPageProps = { page: Page; initialTarget?: string; onNavigate?: (page: Page, target?: string) => void;
+  configurationAccess?: ConfigurationAccess; routing?: ManagementRouting };
+
+export function ManagementPage({ initialTarget = '', ...props }: ManagementPageProps) {
+  return <ManagementDestination key={`${props.page}/${initialTarget}`} {...props} initialTarget={initialTarget} />;
 }
 
-function ManagementDestination({ page, initialTarget, onNavigate, configurationAccess }: { page: Page; initialTarget: string; onNavigate?: (page: Page, target?: string) => void; configurationAccess?: ConfigurationAccess }) {
+function ManagementDestination({ page, initialTarget, onNavigate, configurationAccess, routing }: ManagementPageProps & { initialTarget: string }) {
   const [destination, setDestination] = useState({ page, target: initialTarget });
   const navigate = onNavigate ?? ((next: Page, target = '') => setDestination({ page: next, target }));
   if (destination.page === 'secrets') { return <SecretsPage navigate={navigate} />; }
   if (destination.page === 'report-users') { return <ReportUsersPage navigate={navigate} />; }
   return <ManagementDetail key={`${destination.page}/${destination.target}`} page={destination.page} initialTarget={destination.target}
-    navigate={navigate} configurationAccess={configurationAccess} />;
+    navigate={navigate} configurationAccess={configurationAccess} routing={routing} />;
 }
 
-function ManagementDetail({ page, initialTarget, navigate, configurationAccess, taskCreation }: {
+function ManagementDetail({ page, initialTarget, navigate, configurationAccess, taskCreation, routing }: {
   page: Page; initialTarget: string; navigate: (page: Page, target?: string) => void; configurationAccess?: ConfigurationAccess;
-  taskCreation?: { onSaved: (id: string) => void; onCancel: () => void };
+  taskCreation?: { onSaved: (id: string) => void; onCancel: () => void }; routing?: ManagementRouting;
 }) {
   const [view, setView] = useState<View>();
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [target, setTarget] = useState(initialTarget);
   const [diagnosticRun, setDiagnosticRun] = useState(initialTarget);
-  const [query, setQuery] = useState('');
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [attentionOnly, setAttentionOnly] = useState(false);
+  const [policyDraft, setPolicyDraft] = useState(initialTarget);
+  const [localFilters, setLocalFilters] = useState<ManagementFilters>({ query: '', unreadOnly: false, attentionOnly: false, preview: false });
+  const { query, unreadOnly, attentionOnly, preview } = routing?.filters ?? localFilters;
+  const updateFilters = (change: Partial<ManagementFilters>, replace?: boolean) => {
+    if (routing) { routing.updateFilters(change, replace); }
+    else { setLocalFilters(value => ({ ...value, ...change })); }
+  };
+  const setQuery = (query: string) => updateFilters({ query }, true);
   const [receipt, setReceipt] = useState<Record<string, unknown>>();
   const [recoveryResult, setRecoveryResult] = useState<RecoveryReceipt>();
   const [savedTask, setSavedTask] = useState<{ id: string; name: string }>();
@@ -271,8 +281,7 @@ function ManagementDetail({ page, initialTarget, navigate, configurationAccess, 
         const id = request.command.target;
         if (taskCreation) { taskCreation.onSaved(id); return; }
         setSavedTask({ id, name: typeof definition?.name === 'string' ? definition.name : id });
-        setQuery('');
-        setTarget('');
+        if (!routing) { setQuery(''); setTarget(''); }
       }
       setMessage(reconciliation ? '' : `${result.status}: ${result.message}`); setPending(undefined); setUncertain(undefined); setRefresh(value => value + 1);
     } catch (failure) {
@@ -357,6 +366,7 @@ function ManagementDetail({ page, initialTarget, navigate, configurationAccess, 
   const rows = view?.rows.filter(row => (!search || JSON.stringify(row).toLowerCase().includes(search))
     && (page !== 'inbox' || ((!unreadOnly || row.fields.unread === true) && (!attentionOnly || inboxAttention(row.fields) === true)))) ?? [];
   const inspect = (id: string) => {
+    if (routing && id !== target) { navigate(page, id); return; }
     if (id !== target) { setRecoveryResult(undefined); }
     setQuery(''); setTarget(id);
     if (page === 'diagnostics') { setDiagnosticRun(id); }
@@ -476,11 +486,18 @@ function ManagementDetail({ page, initialTarget, navigate, configurationAccess, 
     <div className="bestie-management-filters">
       {view && page !== 'settings' && page !== 'activity' && page !== 'diagnostics' && <label>Search this bounded projection<input aria-label="Search this bounded projection" disabled={filteringDisabled} value={query} onChange={event => setQuery(event.target.value)} /></label>}
       {page === 'inbox' && <fieldset disabled={filteringDisabled}><legend>Filter this bounded inbox projection</legend>
-        <label><input type="checkbox" checked={unreadOnly} onChange={event => setUnreadOnly(event.target.checked)} />Unread only</label>
-        <label><input type="checkbox" checked={attentionOnly} onChange={event => setAttentionOnly(event.target.checked)} />Needs attention only</label>
+        <label><input type="checkbox" checked={unreadOnly} onChange={event => updateFilters({ unreadOnly: event.target.checked })} />Unread only</label>
+        <label><input type="checkbox" checked={attentionOnly} onChange={event => updateFilters({ attentionOnly: event.target.checked })} />Needs attention only</label>
         <p>Filters select observed true values only. Unknown markers remain unknown; acknowledgment does not resolve attention.</p>
       </fieldset>}
-      {page === 'custom-tools' && <label>Execution policy identity<input aria-label="Execution policy identity" disabled={filteringDisabled} value={target} onChange={event => inspect(event.target.value)} /></label>}
+      {page === 'custom-tools' && (routing ? <form onSubmit={event => {
+        event.preventDefault();
+        const id = identity(policyDraft.trim());
+        if (id && !filteringDisabled) { inspect(id); }
+      }}>
+        <label>Execution policy identity<input disabled={filteringDisabled} value={policyDraft} onChange={event => setPolicyDraft(event.target.value)} /></label>
+        <button type="submit" disabled={filteringDisabled || !identity(policyDraft.trim()) || target === policyDraft.trim()}>Load policy tools</button>
+      </form> : <label>Execution policy identity<input aria-label="Execution policy identity" disabled={filteringDisabled} value={target} onChange={event => inspect(event.target.value)} /></label>)}
       {page === 'diagnostics' && <>
         <p id="bestie-diagnostic-run-help">Enter an exact run ID, or browse recorded runs and choose “Inspect run diagnostics”.</p>
         <form className="bestie-diagnostic-lookup" onSubmit={event => {
@@ -546,7 +563,8 @@ function ManagementDetail({ page, initialTarget, navigate, configurationAccess, 
           {page === 'automations' && <ScheduleObservation fields={object(row.fields.scheduleObservation)}
             inspect={id => navigate('runs', id)} disabled={disabled} />}
           {page === 'activity' && <ActivitySummary fields={row.fields} navigate={navigate} />}
-{page === 'reports' && <ReportNavigation row={row} preview={!grouped && !!target} />}
+          {page === 'reports' && <ReportNavigation row={row} preview={!grouped && target === row.id}
+            routedPreview={routing && { open: preview, setOpen: open => updateFilters({ preview: open }) }} />}
           <div className="bestie-actions">
             {grouped && <button disabled={disabled} onClick={() => inspect(row.id)}>Inspect report {row.title}</button>}
             {!target && (isDefinitionPage(page) || page === 'knowledge') && <button disabled={disabled} onClick={() => inspect(row.id)}>{page === 'knowledge' ? 'Inspect knowledge details' : `Inspect ${page === 'tasks' ? 'task' : 'automation'}`}</button>}
@@ -861,21 +879,26 @@ function reportTimestamp(value: unknown): unknown {
   return value === 0 ? undefined : value;
 }
 
-function ReportNavigation({ row, preview }: { row: Row; preview: boolean }) {
+function ReportNavigation({ row, preview, routedPreview }: {
+  row: Row; preview: boolean; routedPreview?: { open: boolean; setOpen: (open: boolean) => void };
+}) {
   const [now, setNow] = useState(Date.now);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [localPreview, setLocalPreview] = useState(false);
+  const previewOpen = routedPreview?.open ?? localPreview;
+  const setPreviewOpen = routedPreview?.setOpen ?? setLocalPreview;
+  const expiresAt = typeof row.fields.expiresAt === 'number' && Number.isFinite(row.fields.expiresAt) ? row.fields.expiresAt : undefined;
+  const expired = expiresAt !== undefined && expiresAt <= now;
+  const canPreview = preview && !expired && row.fields.status === 'published';
   const previewDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (previewOpen) { previewDialog.current?.showModal(); }
-  }, [previewOpen]);
-  const expiresAt = typeof row.fields.expiresAt === 'number' && Number.isFinite(row.fields.expiresAt) ? row.fields.expiresAt : undefined;
+    if (canPreview && previewOpen) { previewDialog.current?.showModal(); }
+  }, [canPreview, previewOpen]);
   useEffect(() => {
     if (expiresAt === undefined || expiresAt <= Date.now()) { return; }
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(2147483647, expiresAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [expiresAt, now]);
   const location = object(row.fields.location);
-  const expired = expiresAt !== undefined && expiresAt <= now;
   const candidate = reportLink(location.viewerUrl);
   const href = expiresAt !== undefined && !expired && row.fields.status === 'published'
     && location.servingStatus === 'ready' && candidate && new URL(candidate).pathname === `/reports/${row.id}` ? candidate : undefined;
@@ -887,10 +910,10 @@ function ReportNavigation({ row, preview }: { row: Row; preview: boolean }) {
     <p>Unverified task output. {href
       ? <a href={href} target="_blank" rel="noopener noreferrer">Open separately paired report viewer</a>
       : 'No ready serving URL. Start and pair the separate report viewer explicitly; this page never starts a listener.'}</p>
-    {preview && !expired && row.fields.status === 'published' && <>
+    {canPreview && <>
       <button type="button" onClick={() => setPreviewOpen(true)}>Preview report</button>
       {previewOpen && <dialog ref={previewDialog} className="bestie-report-dialog" aria-label="Report preview"
-        onCancel={() => setPreviewOpen(false)}>
+        onCancel={event => { event.preventDefault(); setPreviewOpen(false); }}>
         <ManagementReportPreview id={row.id} close={() => setPreviewOpen(false)} />
       </dialog>}
     </>}

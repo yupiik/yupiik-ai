@@ -1,30 +1,32 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ConfigurationError, configurationRequest, isConfigurationDocument,
   type ConfigurationChange, type ConfigurationDocument, type ConfigurationDraft, type GuidedEdit } from './configuration';
 import { GuidedConfiguration } from './GuidedConfiguration';
 import { ConfigurationFieldReference } from './ConfigurationFieldReference';
 import { GuidedDraftFields, LearningDiagnostic, guidedDisplay, samePath } from './GuidedDraftFields';
 import { ConfigurationDefinitionCatalog, ConfigurationDefinitions, CreateConfigurationDefinition, DefinitionReview,
-  definitionLabels, inheritsAgentList, type DefinitionCatalog, type DefinitionKind } from './ConfigurationDefinitions';
+  definitionLabels, inheritsAgentList, type CatalogRouting, type DefinitionCatalog, type DefinitionKind } from './ConfigurationDefinitions';
 
 type Layer = 'base' | 'overlay';
 type Operation = 'read' | 'preview' | 'save';
 const json = (document: ConfigurationDocument) => JSON.stringify(document, null, 2);
 const definitionKinds = Object.keys(definitionLabels) as DefinitionKind[];
+export const ConfigurationTransport = createContext<typeof fetch | undefined>(undefined);
 
 export function ConfigurationPairingInstructions() {
   return <>Start local management with <code>bestie management --allow-configuration true</code> and pair with the separate,
     single-use Configuration pairing credential printed in the terminal. The ordinary pairing credential does not grant Configuration access.</>;
 }
 
-export function ConfigurationPage({ capability, onAccessLost, catalog }: {
-  capability?: string; onAccessLost: () => void; catalog?: DefinitionCatalog;
+export function ConfigurationPage({ capability, onAccessLost, catalog, catalogRouting }: {
+  capability?: string; onAccessLost: () => void; catalog?: DefinitionCatalog; catalogRouting?: CatalogRouting;
 }) {
   return <main className="bestie-page bestie-management">
     {catalog ? <header className="bestie-management-header"><div><h1>{catalog.title}</h1><p>{catalog.help}</p></div></header>
       : <><h1>Configuration</h1>
         <p>Set up AI services, agents, projects, and policies. Nothing changes on disk until you review and save.</p></>}
-    {capability ? <ConfigurationEditor key={catalog?.path} capability={capability} onAccessLost={onAccessLost} catalog={catalog} />
+    {capability ? <ConfigurationEditor key={JSON.stringify([catalog?.path, catalogRouting?.layer, catalogRouting?.id])}
+      capability={capability} onAccessLost={onAccessLost} catalog={catalog} catalogRouting={catalogRouting} />
       : <p role="status">Owner configuration access is unavailable or expired. Log out before pairing again. <ConfigurationPairingInstructions /></p>}
   </main>;
 }
@@ -43,13 +45,16 @@ export function ConfigurationPickerEditor({ capability, onAccessLost, creation }
   </section>;
 }
 
-function ConfigurationEditor({ capability, onAccessLost, creation, catalog }: {
-  capability: string; onAccessLost: () => void; creation?: Creation; catalog?: DefinitionCatalog;
+function ConfigurationEditor({ capability, onAccessLost, creation, catalog, catalogRouting }: {
+  capability: string; onAccessLost: () => void; creation?: Creation; catalog?: DefinitionCatalog; catalogRouting?: CatalogRouting;
 }) {
+  const access = useContext(ConfigurationTransport) ?? capability;
   const [draft, setDraft] = useState<ConfigurationDraft>();
   const [loadCount, setLoadCount] = useState(0);
   const [documents, setDocuments] = useState<Record<Layer, string>>({ base: '', overlay: '' });
-  const [layer, setLayer] = useState<Layer>('overlay');
+  const [localLayer, setLocalLayer] = useState<Layer>('overlay');
+  const layer = catalogRouting?.layer ?? localLayer;
+  const setLayer = catalogRouting?.onLayer ?? setLocalLayer;
   const [mode, setMode] = useState<'guided' | 'json'>('guided');
   const [edits, setEdits] = useState<GuidedEdit[]>([]);
   const [preview, setPreview] = useState<{ change: ConfigurationChange; result: ConfigurationDraft }>();
@@ -81,7 +86,7 @@ function ConfigurationEditor({ capability, onAccessLost, creation, catalog }: {
     setNotice('');
     setPreview(undefined);
     try {
-      const value = await configurationRequest(capability, operation, controller.signal, change);
+      const value = await configurationRequest(access, operation, controller.signal, change);
       if (controller.signal.aborted) { return; }
       if (operation === 'preview' && change) { setPreview({ change, result: value }); }
       else { applyDraft(value); }
@@ -92,7 +97,7 @@ function ConfigurationEditor({ capability, onAccessLost, creation, catalog }: {
     } catch (failure) {
       if (controller.signal.aborted) { return; }
       const status = failure instanceof ConfigurationError ? failure.status : undefined;
-      if (status === 401 || status === 403) { onAccessLost(); }
+      if (typeof access === 'string' && (status === 401 || status === 403)) { onAccessLost(); }
       else if (status === 409) {
         setReloadRequired(true);
         setError('Configuration changed on disk. Reload before previewing or saving again.');
@@ -112,7 +117,7 @@ function ConfigurationEditor({ capability, onAccessLost, creation, catalog }: {
   useEffect(() => {
     void send('read');
     return () => { request.current?.abort(); request.current = null; };
-  }, [capability]);
+  }, [access]);
 
   function edit(text: string) {
     setDocuments(previous => ({ ...previous, [layer]: text }));
@@ -179,7 +184,7 @@ function ConfigurationEditor({ capability, onAccessLost, creation, catalog }: {
     </fieldset>}
     {draft && catalog && selected && other && <ConfigurationDefinitionCatalog key={loadCount} catalog={catalog}
       document={selected} other={other} layer={layer} baseWritable={draft.baseWritable}
-      locked={!!busy || reloadRequired || !!preview} onLayer={setLayer} onPreview={previewDraft} />}
+      locked={!!busy || reloadRequired || !!preview} onLayer={setLayer} onPreview={previewDraft} routing={catalogRouting} />}
     {draft && !creation && !catalog && <section className="bestie-management-editor" aria-label="Configuration draft">
       <fieldset disabled={!!busy}>
         <legend>Set up Bestie</legend>

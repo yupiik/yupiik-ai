@@ -19,6 +19,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.util.List;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -54,7 +55,8 @@ class BestieReportUsersEndpointsTest {
             }
         };
         try (final var support = new UiTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"));
+                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"),
+                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
                 final var client = HttpClient.newHttpClient()) {
             final var adapter = new BestieManagementEndpoints(
                     new BestieManagement(Map.of("report-users", users)), capabilities, owner, support.mapper());

@@ -90,6 +90,10 @@ public class BestieConfigurationService {
         public BestieConfigurationSource configurationSource(final JsonMapper mapper) {
             return new BestieConfigurationSource(effective, mapper);
         }
+
+        public BestieJwtConfiguration jwt() {
+            return BestieJwtConfiguration.from(object(effective.getOrDefault("bestie", Map.of())));
+        }
     }
 
     public record Snapshot(

@@ -41,6 +41,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import io.yupiik.ia.agent.bestie.configuration.BestieJwtConfiguration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -283,7 +284,8 @@ class BestieSecretsJoinedJourneyTest {
         private final BestieVaultPrompts prompts;
         private final JsonMapper mapper;
         private final BestieAccessCapabilities capabilities =
-                new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+                new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"),
+                        BestieJwtConfiguration.from(Map.of("jwt", Map.of("stateless", false))));
         private final BestieManagementHttpServer server;
         private final HttpClient client =
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
