@@ -46,6 +46,18 @@ class McpSseReaderTest {
         }
     }
 
+    @Test
+    void eventLimitCountsNewlinesEvenBetweenEmptyDataFields() throws Exception {
+        final var wire = "data\ndata: 12345678\ndata: 123456";
+        try (final var input = new ByteArrayInputStream((wire + "\ndata\n\n").getBytes(StandardCharsets.UTF_8))) {
+            final var error = Assertions.assertThrows(IOException.class, () -> new McpSseReader(input, 16).next());
+            assertEquals("MCP SSE event exceeds maximum size", error.getMessage());
+        }
+        try (final var input = new ByteArrayInputStream((wire + "\n\n").getBytes(StandardCharsets.UTF_8))) {
+            assertEquals(new McpSseReader.Event("message", "\n12345678\n123456"), new McpSseReader(input, 16).next());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"\n", "\r", "\r\n"})
     void bomCommentsMultilineAndEmptyEventName(final String newline) throws Exception {

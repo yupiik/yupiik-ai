@@ -118,6 +118,22 @@ class StreamSubscriberTest {
     }
 
     @Test
+    void preludeEndsAtTheFirstRecognizedDataLineEvenIfEmpty(@Fusion final JsonMapper jsons) {
+        final var events = new ArrayList<StreamResponse>();
+        final var subscriber = new StreamSubscriber(jsons, events::add);
+        subscriber.onSubscribe(new NoOpSubscription());
+        subscriber.onNext("\uFEFFdata: {}");
+        subscriber.onNext(": ping");
+        subscriber.onNext("event: custom");
+        subscriber.onNext("");
+        subscriber.onNext("data");
+        subscriber.onNext("");
+        subscriber.onNext("id: 42");
+        assertEquals("\uFEFFdata: {}: pingevent: custom", subscriber.prelude());
+        assertTrue(events.isEmpty());
+    }
+
+    @Test
     void multilineDataWithOptionalSpacesIsDispatchedAtTheBlankLine(@Fusion final JsonMapper jsons) {
         final var events = new ArrayList<StreamResponse>();
         final var subscriber = new StreamSubscriber(jsons, events::add);
