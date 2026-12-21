@@ -52,9 +52,15 @@ trap 'exit 143' TERM
 scratch=$(mktemp -d "${XDG_RUNTIME_DIR:?A user runtime directory is required}/bb.XXXXXX")
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/bb.XXXXXX")
 mkdir -m 700 -- "$scratch/home"
+# Parallel reactor build, keeping one core for the OS and shell: 16 cores -> -T15, 2 -> -T1, 1 -> -T1.
+cores=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1\n')
+threads=$(( cores - 1 ))
+if (( threads < 1 )); then
+  threads=1
+fi
 build=(env -u SSH_AUTH_SOCK HOME="$scratch/home" TMPDIR="$tmp" XDG_CONFIG_HOME="$scratch/home/config"
   XDG_RUNTIME_DIR="$scratch" GIT_TERMINAL_PROMPT=0 mvn -B -ntp -Dmaven.build.cache.enabled=false
-  "-Dmaven.repo.local=$HOME/.m2/repository")
+  "-Dmaven.repo.local=$HOME/.m2/repository" "-T${threads}")
 "${build[@]}" "-DargLine=-Duser.home=$scratch/home -Djava.io.tmpdir=$tmp" clean install
 for module in "$YCA" "$NOTIFICATIONS" "$HELPER"; do
   "${build[@]}" -pl "$module" -Pnative arthur:native-image
