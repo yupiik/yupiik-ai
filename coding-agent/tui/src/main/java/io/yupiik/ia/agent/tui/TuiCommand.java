@@ -7160,9 +7160,12 @@ public class TuiCommand implements Runnable {
             final ToolOutputStore.Entry entry) {
         final var lines = new ArrayList<Line>();
         lines.add(Line.from(Span.styled("Applied changes", palette.bold(palette.primary()))));
+        final var available = Math.max(1, width);
         for (final var file : files) {
             if (file.path() != null) {
-                lines.add(Line.from(Span.styled(file.kind().name() + " " + file.path(), palette.muted())));
+                final var label = DiffTextLayout.displayText(file.kind().name() + " " + file.path(), available);
+                lines.addAll(DiffTextLayout.wrap(
+                        label, List.of(Span.styled(label, palette.muted())), available, Integer.MAX_VALUE));
             }
             if (file.notice() != null) {
                 lines.addAll(MarkdownLines.wrapCode(

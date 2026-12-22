@@ -1894,25 +1894,25 @@ class TuiCommandRenderTest {
                     DiffViewMode.class,
                     List.class);
             overlay.setAccessible(true);
+            final var createdPath = eventWorkdir.resolve("long-directory-name/another-directory-name/created.txt");
+            final var deletedPath = eventWorkdir.resolve("deleted.txt");
             final var files = List.of(
                     new FileMutation(
-                            eventWorkdir.resolve("created.txt"),
-                            FileMutation.Kind.CREATE,
-                            new FileMutation.Content(null, "created-content")),
+                            createdPath, FileMutation.Kind.CREATE, new FileMutation.Content(null, "created-content")),
                     new FileMutation(
-                            eventWorkdir.resolve("deleted.txt"),
-                            FileMutation.Kind.DELETE,
-                            new FileMutation.Content("deleted-content", "")));
+                            deletedPath, FileMutation.Kind.DELETE, new FileMutation.Content("deleted-content", "")));
             state.toolOutputs.recordFiles(1, files, UnaryOperator.identity());
+            final var width = 32;
             final var text = (Text) overlay.invoke(
-                    command, state.toolOutputs.get(1), 100, false, DiffViewMode.SIMPLE, state.toolOutputs.files(1));
-            final var plain = text.lines().stream()
-                    .flatMap(line -> line.spans().stream())
-                    .map(span -> span.content())
-                    .reduce("", String::concat);
-            assertTrue(plain.contains("CREATE"), plain);
-            assertTrue(plain.contains("DELETE"), plain);
-            assertTrue(plain.contains("/dev/null"), plain);
+                    command, state.toolOutputs.get(1), width, false, DiffViewMode.SIMPLE, state.toolOutputs.files(1));
+            final var rows = text.lines().stream()
+                    .map(line ->
+                            line.spans().stream().map(span -> span.content()).reduce("", String::concat))
+                    .toList();
+            final var plain = rows.stream().reduce("", String::concat);
+            assertTrue(rows.stream().anyMatch(row -> row.startsWith("CREATE ") && row.length() == width), plain);
+            assertTrue(plain.contains("CREATE " + createdPath + "--- /dev/null+++ " + createdPath), plain);
+            assertTrue(plain.contains("DELETE " + deletedPath + "--- " + deletedPath + "+++ /dev/null"), plain);
             assertTrue(plain.contains("created-content"), plain);
             assertTrue(plain.contains("deleted-content"), plain);
             assertFalse(plain.contains("requested-only"), plain);
