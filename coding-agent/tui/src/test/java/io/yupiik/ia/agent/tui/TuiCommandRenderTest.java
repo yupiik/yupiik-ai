@@ -8406,12 +8406,18 @@ class TuiCommandRenderTest {
             tuiRef.get().dispatch(new PasteEvent("/subagent-output inline"));
             tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ENTER));
 
+            final var childSessionId = child.childSessionId();
             shellRegistry.onEvent(
-                    new AgentEvent.ToolStarted("test_tool", "{}", 1L, sessionId, child.id(), name, eventWorkdir));
+                    new AgentEvent.ToolStarted("test_tool", "{}", 1L, childSessionId, child.id(), name, eventWorkdir));
             awaitText("test_tool");
             awaitText(name);
             shellRegistry.onEvent(new AgentEvent.ToolFinished(
-                    "test_tool", "tool result", true, sessionId, child.id(), name, eventWorkdir));
+                    "test_tool", "tool result", true, false, 1L, childSessionId, child.id(), name, eventWorkdir));
+            tuiRef.get().dispatch(MouseEvent.press(MouseButton.LEFT, 2, rowOf("✓ test_tool")));
+            awaitText("full output");
+            awaitText("tool result");
+            tuiRef.get().dispatch(KeyEvent.ofKey(KeyCode.ESCAPE));
+            awaitTextGone("full output");
             shellRegistry.onEvent(
                     new AgentEvent.FeedbackStarted("thinking", 1_000L, sessionId, child.id(), name, eventWorkdir));
             shellRegistry.onEvent(

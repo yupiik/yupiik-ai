@@ -1788,6 +1788,11 @@ public class TuiCommand implements Runnable {
         state.feedbackPrompt = state.feedbackQueue.pollFirst();
     }
 
+    private void captureInlineChildToolEvent(final UiState state, final AgentEvent event) {
+        state.inlineSubagents.onEvent(
+                event, text -> secretRedactor == null ? text : secretRedactor.redact(text, state.sessionId));
+    }
+
     private void onEvent(final AgentEvent event, final UiState state) {
         if (event.subagentId() != null
                 && !(event instanceof AgentEvent.ToolDiagnostic)
@@ -1795,8 +1800,7 @@ public class TuiCommand implements Runnable {
                 && !(event instanceof AgentEvent.SubagentInvocationChanged)
                 && !(event instanceof AgentEvent.SubagentCompleted)) {
             if (Objects.equals(event.sessionId(), state.sessionId)) {
-                state.inlineSubagents.onEvent(
-                        event, text -> secretRedactor == null ? text : secretRedactor.redact(text, state.sessionId));
+                captureInlineChildToolEvent(state, event);
             }
             return;
         }
@@ -3361,6 +3365,8 @@ public class TuiCommand implements Runnable {
 
     private ShellFrontend frontend(final TuiRunner runner, final UiState state) {
         return new TuiUiContribution.ManagementFrontend() {
+            private final String ownerSessionId = state.sessionId;
+
             @Override
             public void management(final String markdown) {
                 runLater(state, () -> {
@@ -3372,6 +3378,15 @@ public class TuiCommand implements Runnable {
             @Override
             public void onEvent(final AgentEvent event) {
                 runLater(state, () -> TuiCommand.this.onEvent(event, state));
+            }
+
+            @Override
+            public void onChildToolEvent(final AgentEvent event) {
+                runLater(state, () -> {
+                    if (Objects.equals(ownerSessionId, state.sessionId)) {
+                        captureInlineChildToolEvent(state, event);
+                    }
+                });
             }
 
             @Override
