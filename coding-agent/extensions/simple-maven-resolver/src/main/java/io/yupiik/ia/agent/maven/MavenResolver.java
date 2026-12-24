@@ -30,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.jar.JarFile;
 
 /** Resolves exact JARs without consulting Maven metadata or POMs. */
 @ApplicationScoped
@@ -37,6 +38,7 @@ public class MavenResolver {
     private final Path localRepository;
     private final List<Repository> repositories;
     private final String settingsXml;
+    private final long maxDownloadBytes;
     private final HttpClient client;
     private final MavenCipherer cipherer;
 
@@ -45,6 +47,7 @@ public class MavenResolver {
         this.localRepository = null;
         this.repositories = null;
         this.settingsXml = null;
+        this.maxDownloadBytes = 0;
         this.client = null;
         this.cipherer = null;
     }
@@ -64,6 +67,7 @@ public class MavenResolver {
         }
         localRepository = Path.of(local).toAbsolutePath().normalize();
         settingsXml = configuration.settingsXml();
+        maxDownloadBytes = configuration.maxDownloadBytes();
         final var ids = new HashSet<String>();
         repositories = configuration.repositories().stream()
                 .map(value -> {
@@ -100,10 +104,10 @@ public class MavenResolver {
                 continue;
             }
             final var config = repository.config();
-            if (config.id() != null && settings == null) {
-                settings = MavenSettings.read(settingsXml, cipherer);
-            }
             try {
+                if (config.id() != null && settings == null) {
+                    settings = MavenSettings.read(settingsXml, cipherer);
+                }
                 final var uri = MavenCoordinate.resolve(repository.base(), relative);
                 final var request = HttpRequest.newBuilder(uri).GET();
                 final var authenticated = config.id() != null && settings.authenticate(config.id(), request);
@@ -139,7 +143,7 @@ public class MavenResolver {
                 status = client.send(
                                 request,
                                 info -> info.statusCode() == 200
-                                        ? BodySubscribers.ofFile(temporary)
+                                        ? BodySubscribers.limiting(BodySubscribers.ofFile(temporary), maxDownloadBytes)
                                         : BodySubscribers.<Path>replacing(null))
                         .statusCode();
             } catch (final IOException failure) {
@@ -148,6 +152,11 @@ public class MavenResolver {
             }
             if (status != 200) {
                 throw new IOException("HTTP " + status + " resolving Maven artifact");
+            }
+            try (final var jar = new JarFile(temporary.toFile(), false)) {
+                // Opening the archive validates its central directory without inflating entries.
+            } catch (final IOException failure) {
+                throw new IOException("Downloaded Maven artifact is not a readable JAR");
             }
             Files.move(temporary, artifact, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {

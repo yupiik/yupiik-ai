@@ -108,8 +108,8 @@ public class SystemPromptBuilder {
      * {@code null} until the first build; {@code ""} when memory is disabled or empty.
      */
     private String cachedMemorySection;
-    /** Metadata only, frozen for this session just like its durable memory snapshot. */
-    private List<SkillLocator.SkillDescriptor> cachedSkills;
+    /** Rendered metadata and any discovery warning, frozen for this session. */
+    private List<String> cachedSkillBlocks;
 
     private final SkillLocator skillLocator;
     /** Rendered once at successful setup, including the client headers and root-policy explanation. */
@@ -460,6 +460,25 @@ public class SystemPromptBuilder {
         return render(prompt, null, includeDroppedText).check();
     }
 
+    private List<String> skillBlocks() {
+        if (cachedSkillBlocks == null) {
+            final var blocks = new ArrayList<String>();
+            List<SkillLocator.SkillDescriptor> skills;
+            try {
+                skills = skillLocator.catalog(configuration, workdir, knowledgeSelection);
+            } catch (final IOException e) {
+                blocks.add("\nExternal skills could not be listed: " + e.getMessage());
+                skills = skillLocator.filesystemSkills(configuration, workdir, knowledgeSelection);
+            }
+            final var catalog = skillLocator.renderCatalog(skills);
+            if (!catalog.isEmpty()) {
+                blocks.add("\n" + catalog + '\n');
+            }
+            cachedSkillBlocks = List.copyOf(blocks);
+        }
+        return cachedSkillBlocks;
+    }
+
     private RenderedPrompt render(
             final String prompt, final AgentConfiguration agent, final boolean includeDroppedText) {
         knowledgeSelection.checkActive();
@@ -488,17 +507,7 @@ public class SystemPromptBuilder {
         final var instructions = projectContext(workdir);
         final var optional = new ArrayList<String>();
         if (configuration.skills() != null && configuration.skills().enabled()) {
-            if (cachedSkills == null) {
-                try {
-                    cachedSkills = skillLocator.catalog(configuration, workdir, knowledgeSelection);
-                } catch (final IOException e) {
-                    optional.add("\nExternal skills could not be listed: " + e.getMessage());
-                    cachedSkills = skillLocator.availableSkills(configuration, workdir, knowledgeSelection);
-                }
-            }
-            if (!cachedSkills.isEmpty()) {
-                optional.add("\n" + skillLocator.renderCatalog(cachedSkills) + '\n');
-            }
+            optional.addAll(skillBlocks());
         }
         if (mavenRepositoryKnowledge != null
                 && (configuration.skills() == null || !configuration.skills().exclusiveRoots())) {

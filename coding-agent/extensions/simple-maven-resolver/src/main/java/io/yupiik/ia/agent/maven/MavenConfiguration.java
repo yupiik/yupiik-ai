@@ -35,12 +35,27 @@ public record MavenConfiguration(
         List<Repository> repositories,
 
         @Property(documentation = "Trusted Maven settings.xml path. Defaults to ~/.m2/settings.xml.")
-        String settingsXml) {
+        String settingsXml,
+
+        @Property(
+                defaultValue = "" + MavenConfiguration.DEFAULT_MAX_DOWNLOAD_BYTES,
+                documentation = "Maximum downloaded JAR size in bytes. Must be positive. Defaults to 100 MiB.")
+        long maxDownloadBytes) {
+    private static final long DEFAULT_MAX_DOWNLOAD_BYTES = 100L * 1024 * 1024;
+
     public MavenConfiguration(final String localRepository, final List<Repository> repositories) {
         this(localRepository, repositories, null);
     }
 
+    public MavenConfiguration(
+            final String localRepository, final List<Repository> repositories, final String settingsXml) {
+        this(localRepository, repositories, settingsXml, DEFAULT_MAX_DOWNLOAD_BYTES);
+    }
+
     public MavenConfiguration {
+        if (maxDownloadBytes <= 0) {
+            throw new IllegalArgumentException("Maven maxDownloadBytes must be positive");
+        }
         repositories = repositories == null ? List.of() : List.copyOf(repositories);
         if (settingsXml == null) {
             settingsXml = Path.of(System.getProperty("user.home", "."), ".m2", "settings.xml")

@@ -39,6 +39,8 @@ public final class MavenCoordinate {
                 || !safe(parts[2])
                 || parts[0].startsWith(".")
                 || parts[0].endsWith(".")
+                || parts[0].contains("..")
+                || "SNAPSHOT".equalsIgnoreCase(parts[2])
                 || "LATEST".equalsIgnoreCase(parts[2])
                 || "RELEASE".equalsIgnoreCase(parts[2])
                 || parts[2].regionMatches(true, parts[2].length() - 9, "-SNAPSHOT", 0, 9)
@@ -62,12 +64,14 @@ public final class MavenCoordinate {
     }
 
     private static boolean safe(final String part) {
-        return !part.isBlank()
+        return !part.isEmpty()
                 && !part.equals(".")
-                && !part.contains("..")
+                && !part.equals("..")
                 && !part.contains("/")
                 && !part.contains("\\")
                 && !part.contains("%")
-                && part.codePoints().noneMatch(Character::isISOControl);
+                && part.codePoints()
+                        .noneMatch(c ->
+                                Character.isISOControl(c) || Character.isWhitespace(c) || Character.isSpaceChar(c));
     }
 }

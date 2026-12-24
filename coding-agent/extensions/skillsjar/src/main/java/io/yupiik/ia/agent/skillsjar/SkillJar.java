@@ -38,35 +38,31 @@ public class SkillJar {
         this.parser = parser;
     }
 
-    /** Reads one exact, case-sensitive {@code SKILL.md} path. */
+    /** Reads one exact, case-sensitive skill entry. */
     public FrontmatterParser.ParsedSkill read(final Path jar, final String entry) throws IOException {
-        final var skill = skillEntry(entry);
+        final var skill = validateEntry(entry);
         try (final var zip = new ZipFile(jar.toFile())) {
             final var slash = skill.lastIndexOf('/');
-            final var name = slash < 0 ? "SKILL" : skill.substring(skill.lastIndexOf('/', slash - 1) + 1, slash);
+            final var dot = skill.lastIndexOf('.');
+            final var name = slash < 0
+                    ? (dot > 0 ? skill.substring(0, dot) : skill)
+                    : skill.substring(skill.lastIndexOf('/', slash - 1) + 1, slash);
             return parser.parse(readText(zip, exactEntry(zip, skill), maxEntryBytes), name);
         }
     }
 
-    /** Reads a UTF-8 resource relative to the selected {@code SKILL.md} directory. */
+    /** Reads a UTF-8 resource relative to the selected skill entry's directory. */
     public String resource(final Path jar, final String entry, final String resource) throws IOException {
-        final var skill = skillEntry(entry);
-        final var sibling = skill.substring(0, skill.lastIndexOf('/') + 1) + entryPath(resource);
+        final var skill = validateEntry(entry);
+        final var sibling = skill.substring(0, skill.lastIndexOf('/') + 1) + validateEntry(resource);
         try (final var zip = new ZipFile(jar.toFile())) {
             exactEntry(zip, skill);
             return readText(zip, exactEntry(zip, sibling), maxEntryBytes);
         }
     }
 
-    private static String skillEntry(final String entry) {
-        final var validated = entryPath(entry);
-        if (!"SKILL.md".equals(validated) && !validated.endsWith("/SKILL.md")) {
-            throw new IllegalArgumentException("Expected an exact JAR entry ending in SKILL.md");
-        }
-        return validated;
-    }
-
-    private static String entryPath(final String path) {
+    /** Returns the unchanged relative JAR entry path, or throws {@link IllegalArgumentException} if invalid. */
+    public static String validateEntry(final String path) {
         if (path == null
                 || path.contains("\\")
                 || path.contains(":")

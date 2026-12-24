@@ -34,17 +34,28 @@ class MavenCoordinateTest {
     }
 
     @Test
+    void onlyGroupDotsExpandToPathSegments() {
+        assertEquals(
+                "org/example/a..b/1..2+build/a..b-1..2+build.jar",
+                MavenCoordinate.artifactPath("org.example:a..b:1..2+build"));
+    }
+
+    @Test
     void rejectsPathEscapesAndNonExactVersions() {
         for (final var gav : List.of(
                 "org..example:a:1",
                 ".org:a:1",
                 "org.:a:1",
                 "org:.:1",
-                "org:a..b:1",
+                "org:..:1",
+                "org:a:..",
                 "org:a/b:1",
                 "org:a\\b:1",
                 "org:a:%2f",
                 "org:a:1\n2",
+                "org:a:1 ",
+                "org:a b:1",
+                "org:a:snapshot",
                 "org:a:[1,2)",
                 "org:a:1-SNAPSHOT")) {
             assertThrows(IllegalArgumentException.class, () -> MavenCoordinate.artifactPath(gav), gav);

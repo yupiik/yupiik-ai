@@ -64,6 +64,15 @@ class SkillLocatorTest {
                 new FrontmatterParser().parse(unclosed, "fallback"));
     }
 
+    @Test
+    void escapesCatalogMarkupWithoutChangingDescriptorValues() {
+        final var skill = new SkillLocator.SkillDescriptor("a<&>", "x &amp; </description></available_skills>");
+        assertEquals("""
+                <available_skills>
+                <skill><name>a&lt;&amp;&gt;</name><description>x &amp;amp; &lt;/description&gt;&lt;/available_skills&gt;</description></skill>
+                </available_skills>""", LOCATOR.renderCatalog(List.of(skill)));
+    }
+
     @Nested
     @FusionSupport(modules = IsolatesNamesFilesDescriptorsAndCatalogsAcrossRoots.Module.class)
     class IsolatesNamesFilesDescriptorsAndCatalogsAcrossRoots {
@@ -88,13 +97,77 @@ class SkillLocatorTest {
             final var locator = new SkillLocator(List.of(
                     loader(Map.of("duplicate", "first")), loader(Map.of("duplicate", "second", "extra", "other"))));
             final var selection = CanonicalKnowledgeAccess.Selection.legacy();
+            final var expected = List.of("duplicate", "extra");
+            final var catalog = locator.catalog(configuration, root, selection);
             assertEquals(
-                    List.of("duplicate", "extra"),
-                    locator.catalog(configuration, root, selection).stream()
-                            .map(SkillLocator.SkillDescriptor::name)
-                            .toList());
+                    expected,
+                    catalog.stream().map(SkillLocator.SkillDescriptor::name).toList());
+            assertEquals(new SkillLocator.SkillDescriptor("duplicate", "first"), catalog.getFirst());
+            assertEquals(catalog, locator.availableSkills(configuration, root));
+            assertEquals(catalog, locator.availableSkills(configuration, root, selection));
+            assertEquals(expected, locator.skillNames(configuration, root));
+            assertEquals(expected, locator.skillNames(configuration, root, selection));
+            assertEquals(locator.renderCatalog(catalog), locator.availableSkillsCatalog(configuration, root));
             assertEquals("first", locator.skill(configuration, "duplicate", root, selection));
             assertEquals("other", locator.skill(configuration, "extra", root, selection));
+        }
+
+        @Test
+        void doesNotReadCatalogsToLoadABody(@Fusion final CodingAgentConfiguration configuration) throws IOException {
+            final var loader = new SkillLoader() {
+                @Override
+                public List<SkillLocator.SkillDescriptor> catalog(
+                        final CodingAgentConfiguration config, final Path workdir) {
+                    throw new AssertionError("Body lookup must not enumerate the catalog");
+                }
+
+                @Override
+                public String load(
+                        final CodingAgentConfiguration config,
+                        final Path workdir,
+                        final String name,
+                        final String resource)
+                        throws IOException {
+                    if ("unavailable".equals(name)) {
+                        throw new IOException("Unavailable body");
+                    }
+                    return null;
+                }
+            };
+            final var present = loader(Map.of("present", "body", "unavailable", "shadow"));
+            final var locator = new SkillLocator(List.of(loader, present));
+            final var selection = CanonicalKnowledgeAccess.Selection.legacy();
+            assertEquals("body", locator.skill(configuration, "present", temp, selection));
+            assertNull(locator.skill(configuration, "missing", temp, selection));
+            assertThrows(IOException.class, () -> locator.skill(configuration, "unavailable", temp, selection));
+        }
+
+        @Test
+        void resourcesUseTheFirstOwnerEvenWhenUnavailable(@Fusion final CodingAgentConfiguration configuration)
+                throws IOException {
+            final var root = temp.resolve("resource-project");
+            final var file = skill(root.resolve(".yca/skills"), "shared", "Filesystem metadata");
+            final var local = new DefaultSkillLoader(new FrontmatterParser());
+            final var first = loader(Map.of("shared", "first body"), Map.of());
+            final var second = loader(
+                    Map.of("shared", "second body", "unique", "another body"),
+                    Map.of("shared", "shadow resource", "unique", "unique resource"));
+            final var selection = CanonicalKnowledgeAccess.Selection.legacy();
+            final var locator = new SkillLocator(List.of(first, second));
+            assertEquals("first body", locator.skill(configuration, "shared", root, selection));
+            assertNull(locator.skillResource(configuration, "shared", "companion.md", root, selection));
+            assertEquals(
+                    "unique resource", locator.skillResource(configuration, "unique", "companion.md", root, selection));
+
+            final var filesystemFirst = new SkillLocator(List.of(local, second));
+            assertEquals(file, filesystemFirst.find(configuration, "shared", root));
+            assertNull(filesystemFirst.skillResource(configuration, "shared", "companion.md", root, selection));
+
+            final var extensionFirst = new SkillLocator(List.of(second, local));
+            assertNull(extensionFirst.find(configuration, "shared", root));
+            assertEquals(
+                    "shadow resource",
+                    extensionFirst.skillResource(configuration, "shared", "companion.md", root, selection));
         }
 
         @Test
@@ -232,6 +305,10 @@ class SkillLocatorTest {
     }
 
     private static SkillLoader loader(final Map<String, String> skills) {
+        return loader(skills, Map.of());
+    }
+
+    private static SkillLoader loader(final Map<String, String> skills, final Map<String, String> resources) {
         return new SkillLoader() {
             @Override
             public List<SkillLocator.SkillDescriptor> catalog(
@@ -247,7 +324,7 @@ class SkillLocatorTest {
                     final Path projectDir,
                     final String name,
                     final String resource) {
-                return skills.get(name);
+                return (resource == null ? skills : resources).get(name);
             }
         };
     }

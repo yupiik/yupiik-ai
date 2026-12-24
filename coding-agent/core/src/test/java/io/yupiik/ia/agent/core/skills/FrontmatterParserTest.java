@@ -16,7 +16,15 @@ package io.yupiik.ia.agent.core.skills;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
+import java.io.IOException;
+import java.io.StringReader;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class FrontmatterParserTest {
     private final FrontmatterParser parser = new FrontmatterParser();
@@ -107,11 +115,98 @@ class FrontmatterParserTest {
                 parse("---\nname: valid\ndescription: metadata\n---\n" + longLine));
     }
 
+    @Test
+    void discoveryStopsBeforeALongBodyWhenDescriptionIsPresent() throws IOException {
+        final var head = "\uFEFF---\r\nname: valid\r\ndescription: >-\r\n  first\r\n  second\r\n...\r\n";
+        assertEquals(
+                new FrontmatterParser.Metadata("valid", "first second"), discoverBefore(head, "x".repeat(1_000_000)));
+    }
+
+    @Test
+    void discoveryStopsAfterTheFirstMeaningfulBodyLine() throws IOException {
+        final var bodyPrefix = "\r\n # Heading\r\n  First instruction.  \r\n";
+        final var tail = "x".repeat(1_000_000);
+        assertEquals(
+                new FrontmatterParser.Metadata("fallback", "First instruction."), discoverBefore(bodyPrefix, tail));
+        assertEquals(
+                new FrontmatterParser.Metadata("valid", "First instruction."),
+                discoverBefore("---\rname: valid\rdescription: ''\r---\r" + bodyPrefix, tail));
+    }
+
+    @Test
+    void discoveryBoundsUnterminatedHeaderAndBodyLines() throws IOException {
+        final var limit = 256 * 1024;
+        final var head = "---\nname: ignored\n";
+        final var longLine = "x".repeat(limit);
+        assertEquals(
+                new FrontmatterParser.Metadata("fallback", "---"),
+                discoverBefore(head + longLine.substring(head.length()), longLine));
+        assertEquals(new FrontmatterParser.Metadata("fallback", longLine), discoverBefore(longLine, longLine));
+        assertEquals(
+                longLine + " tail", parser.parse(longLine + " tail", "fallback").description());
+    }
+
+    @Test
+    void discoveryHandlesSplitCrLfAndExactHeaderLimits() {
+        // Put the closing fence's CR in the last slot of the first buffer.
+        final var head = "---\nname: valid\n#";
+        parse(head + "x".repeat(8192 - head.length() - 5) + "\n...\r\nBody");
+        final var limit = 256 * 1024;
+        parse("\uFEFF" + head + "x".repeat(limit - head.length() - 4) + "\n...");
+        parse(head + "x".repeat(limit - head.length() - 6) + "\n...\r\nBody");
+        assertMarkdown(head + "x".repeat(limit - head.length() - 5) + "\n...\r\nBody");
+        parse("---\nname: valid\n" + "#\n".repeat(4095) + "---\nBody");
+    }
+
+    @Test
+    void filesystemCatalogKeepsDirectoryIdentityAndFullLoadIsUnchanged(@TempDir final Path root) throws IOException {
+        final var skillDir = Files.createDirectory(root.resolve("directory-name"));
+        final var body = "# Heading\r\n First instruction. \r\n" + "x".repeat(1_000_000);
+        final var raw = "\uFEFF---\r\nname: declared-name\r\n---\r\n" + body;
+        Files.writeString(skillDir.resolve("SKILL.md"), raw);
+        final var loader = new DefaultSkillLoader(parser) {
+            @Override
+            public List<Path> skillDirectories(final CodingAgentConfiguration configuration, final Path workingDir) {
+                return List.of(workingDir);
+            }
+        };
+        assertEquals(
+                List.of(new SkillLocator.SkillDescriptor("directory-name", "First instruction.")),
+                loader.catalog(null, root));
+        assertEquals(raw, loader.load(null, root, "directory-name", null));
+    }
+
+    private FrontmatterParser.Metadata discoverBefore(final String prefix, final String tail) throws IOException {
+        try (final var reader = new StringReader(prefix + tail) {
+            private int remaining = prefix.length();
+
+            @Override
+            public int read(final char[] buffer, final int offset, final int length) throws IOException {
+                if (remaining <= 0 || length > 8192) {
+                    throw new IOException("Discovery read past the allowed prefix or requested an oversized buffer");
+                }
+                final var count = super.read(buffer, offset, Math.min(remaining, length));
+                remaining -= count;
+                return count;
+            }
+        }) {
+            return parser.readMetadata(reader, "fallback");
+        }
+    }
+
     private void assertMarkdown(final String body) {
         assertEquals(new FrontmatterParser.ParsedSkill("fallback", "---", body), parse(body));
     }
 
     private FrontmatterParser.ParsedSkill parse(final String raw) {
-        return parser.parse(raw, "fallback");
+        final var parsed = parser.parse(raw, "fallback");
+        try (final var reader = new StringReader(raw)) {
+            assertEquals(
+                    new FrontmatterParser.Metadata(parsed.name(), parsed.description()),
+                    parser.readMetadata(reader, "fallback"));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return parsed;
     }
 }

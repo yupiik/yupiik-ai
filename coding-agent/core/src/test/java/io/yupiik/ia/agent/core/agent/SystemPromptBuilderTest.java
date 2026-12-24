@@ -38,11 +38,13 @@ import io.yupiik.ia.agent.core.permissions.PermissionService;
 import io.yupiik.ia.agent.core.session.SessionMetadata;
 import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
+import io.yupiik.ia.agent.core.skills.SkillLoader;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.todo.TodoItem;
 import io.yupiik.ia.agent.core.todo.TodoStore;
 import io.yupiik.ia.agent.core.wiring.ProviderManager;
 import io.yupiik.ia.agent.testing.TestJsonMapper;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -243,6 +245,38 @@ class SystemPromptBuilderTest {
                     LOCATOR.availableSkillsCatalog(cfg, cfg.resolveWorkingDir())
                             .contains("<skill><name>proj-skill</name>"),
                     "the skill tool catalog should still list project skills");
+        }
+
+        @Test
+        void malformedExternalCatalogFallsBackToFilesystemSkills() throws IOException {
+            final var skill = project.resolve(".yca/skills/local-skill/SKILL.md");
+            Files.createDirectories(skill.getParent());
+            Files.writeString(skill, "---\ndescription: Local & <safe>\n---\nprivate body");
+            final var failing = new SkillLoader() {
+                @Override
+                public List<SkillLocator.SkillDescriptor> catalog(
+                        final CodingAgentConfiguration config, final Path workdir) throws IOException {
+                    throw new IOException("Invalid external declarations");
+                }
+
+                @Override
+                public String load(
+                        final CodingAgentConfiguration config,
+                        final Path workdir,
+                        final String name,
+                        final String resource) {
+                    throw new AssertionError("Prompt discovery must not load a skill body");
+                }
+            };
+            final var locator = new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()), failing));
+            final var cfg = withStorageHomeWorkingDir(configuration, storageHome.toString(), project.toString());
+            final var builder =
+                    new SystemPromptBuilder(locator, cfg, null, null, null, null, null, null, null, null, project);
+            final var prompt = builder.build();
+            assertTrue(prompt.contains("External skills could not be listed: Invalid external declarations"));
+            assertTrue(prompt.contains("<name>local-skill</name><description>Local &amp; &lt;safe&gt;</description>"));
+            assertFalse(prompt.contains("private body"));
+            assertEquals(prompt, builder.build());
         }
 
         @Test

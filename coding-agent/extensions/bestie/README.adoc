@@ -5,7 +5,7 @@ See the link:../../../documentation/src/main/minisite/content/coding-agent/besti
 == Local SkillsJars
 
 In the trusted Bestie Configuration UI, open *SkillsJars* in guided mode.
-Register an unused skill ID, an exact Maven `groupId:artifactId:version`, and the case-sensitive archive entry ending in `SKILL.md`.
+Register an unused skill ID, an exact Maven `groupId:artifactId:version`, and the case-sensitive relative path to the skill file, for example `review/instructions.md`.
 Enable the registration globally or enter the IDs of the Bestie tasks that may use it, then preview and confirm the draft.
 Without either selection, the registration is disabled.
 The equivalent trusted configuration is:

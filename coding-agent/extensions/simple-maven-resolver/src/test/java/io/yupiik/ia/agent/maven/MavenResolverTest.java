@@ -16,6 +16,7 @@
 package io.yupiik.ia.agent.maven;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,17 +28,24 @@ import io.yupiik.fusion.framework.api.configuration.ConfigurationSource;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
 import io.yupiik.ia.agent.maven.MavenConfiguration.Repository;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MavenResolverTest {
     private static final String GAV = "org.example:demo:1.0";
@@ -64,7 +72,9 @@ class MavenResolverTest {
                 "yca.maven.repositories.1.url",
                 "https://example.test/two/",
                 "yca.maven.settingsXml",
-                repository.resolve("settings.xml").toString());
+                repository.resolve("settings.xml").toString(),
+                "yca.maven.maxDownloadBytes",
+                "4294967296");
         try (final var container = ConfiguringContainer.of()
                         .disableAutoDiscovery(true)
                         .register(new SimpleMavenResolverModule())
@@ -82,6 +92,7 @@ class MavenResolverTest {
             assertEquals(
                     repository.resolve("settings.xml").toString(),
                     config.instance().settingsXml());
+            assertEquals(4294967296L, config.instance().maxDownloadBytes());
         }
     }
 
@@ -99,6 +110,7 @@ class MavenResolverTest {
                             .toString(),
                     config.instance().localRepository());
             assertTrue(config.instance().repositories().isEmpty());
+            assertEquals(100L * 1024 * 1024, config.instance().maxDownloadBytes());
             assertEquals(
                     System.getProperty("yca.maven.settingsXml"),
                     config.instance().settingsXml());
@@ -111,6 +123,7 @@ class MavenResolverTest {
 
     @Test
     void followsRedirectsWhenEnabledOnTheSuppliedClient() throws Exception {
+        final var jar = jarFixture();
         final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try (final var client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
@@ -123,9 +136,8 @@ class MavenResolverTest {
             });
             server.createContext("/release.jar", exchange -> {
                 try (exchange) {
-                    final var bytes = "artifact".getBytes(UTF_8);
-                    exchange.sendResponseHeaders(200, bytes.length);
-                    exchange.getResponseBody().write(bytes);
+                    exchange.sendResponseHeaders(200, jar.length);
+                    exchange.getResponseBody().write(jar);
                 }
             });
             server.start();
@@ -134,7 +146,7 @@ class MavenResolverTest {
                     List.of(new Repository(
                             null, "http://127.0.0.1:" + server.getAddress().getPort())));
             final var resolver = new MavenResolver(configuration, client);
-            assertEquals("artifact", Files.readString(resolver.resolve(GAV)));
+            assertArrayEquals(jar, Files.readAllBytes(resolver.resolve(GAV)));
         } finally {
             server.stop(0);
         }
@@ -143,7 +155,8 @@ class MavenResolverTest {
     @Test
     void localUsesOnlyExactJarPaths() throws Exception {
         try (final var client = HttpClient.newHttpClient()) {
-            final var resolver = new MavenResolver(new MavenConfiguration(repository.toString(), List.of()), client);
+            final var resolver =
+                    new MavenResolver(new MavenConfiguration(repository.toString(), List.of(), null, 1), client);
             assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));
             assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
             for (final var invalid : List.of(
@@ -162,7 +175,7 @@ class MavenResolverTest {
             }
             final var artifact = repository.resolve(ARTIFACT);
             Files.createDirectories(artifact.getParent());
-            Files.writeString(artifact, "cached");
+            Files.write(artifact, jarFixture());
             assertEquals(artifact, resolver.local(GAV));
             assertEquals(artifact, resolver.resolve(GAV));
         }
@@ -170,6 +183,7 @@ class MavenResolverTest {
 
     @Test
     void orderedHttpFallbackCachesExactArtifactButLocalNeverDownloads() throws Exception {
+        final var jar = jarFixture();
         final var requests = new ConcurrentLinkedQueue<String>();
         final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try (final var client = HttpClient.newHttpClient()) {
@@ -177,10 +191,13 @@ class MavenResolverTest {
                 try (exchange) {
                     final var path = exchange.getRequestURI().getPath();
                     requests.add(exchange.getRequestMethod() + ' ' + path);
-                    if (path.equals("/second/" + ARTIFACT)) {
-                        final var bytes = "artifact".getBytes(UTF_8);
+                    if (path.equals("/first/" + ARTIFACT)) {
+                        final var bytes = "<html>not an artifact</html>".getBytes(UTF_8);
                         exchange.sendResponseHeaders(200, bytes.length);
                         exchange.getResponseBody().write(bytes);
+                    } else if (path.equals("/second/" + ARTIFACT)) {
+                        exchange.sendResponseHeaders(200, jar.length);
+                        exchange.getResponseBody().write(jar);
                     } else {
                         exchange.sendResponseHeaders(404, -1);
                     }
@@ -201,13 +218,15 @@ class MavenResolverTest {
                                             List.of("./org/example/demo/"),
                                             false),
                                     new Repository(null, base + "/first", null, List.of("org/./example/"), null, false),
-                                    new Repository(null, base + "/second/"))),
+                                    new Repository(null, base + "/second/")),
+                            null,
+                            jar.length),
                     client);
             assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));
             assertTrue(requests.isEmpty());
             final var artifact = resolver.resolve(GAV);
             assertEquals(repository.resolve(ARTIFACT), artifact);
-            assertEquals("artifact", Files.readString(artifact));
+            assertArrayEquals(jar, Files.readAllBytes(artifact));
             assertEquals(artifact, resolver.resolve(GAV));
             assertEquals(List.of("GET /first/" + ARTIFACT, "GET /second/" + ARTIFACT), new ArrayList<>(requests));
             try (final var files = Files.list(artifact.getParent())) {
@@ -218,14 +237,76 @@ class MavenResolverTest {
         }
     }
 
-    @Test
-    void failedResponsesNeverPublishAnArtifact() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void oversizedDownloadsNeverPublishAnArtifact(final boolean chunked) throws Exception {
+        final var jar = jarFixture();
         final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try (final var client = HttpClient.newHttpClient()) {
             server.createContext("/", exchange -> {
                 try (exchange) {
-                    exchange.sendResponseHeaders(206, 1);
-                    exchange.getResponseBody().write('x');
+                    exchange.sendResponseHeaders(200, chunked ? 0 : jar.length);
+                    exchange.getResponseBody().write(jar);
+                }
+            });
+            server.start();
+            final var resolver = new MavenResolver(
+                    new MavenConfiguration(
+                            repository.toString(),
+                            List.of(new Repository(
+                                    null,
+                                    "http://127.0.0.1:" + server.getAddress().getPort())),
+                            null,
+                            jar.length - 1),
+                    client);
+            final var failure = assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
+            assertEquals(1, failure.getSuppressed().length);
+            assertNoArtifactOrPartialDownload();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void unreadableJarsNeverPublishAnArtifact(final boolean truncated) throws Exception {
+        final var jar = jarFixture();
+        final var bytes =
+                truncated ? Arrays.copyOf(jar, jar.length / 2) : "<html>not an artifact</html>".getBytes(UTF_8);
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (final var client = HttpClient.newHttpClient()) {
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                }
+            });
+            server.start();
+            final var resolver = new MavenResolver(
+                    new MavenConfiguration(
+                            repository.toString(),
+                            List.of(new Repository(
+                                    null,
+                                    "http://127.0.0.1:" + server.getAddress().getPort()))),
+                    client);
+            final var failure = assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
+            assertEquals(1, failure.getSuppressed().length);
+            assertEquals("Downloaded Maven artifact is not a readable JAR", failure.getSuppressed()[0].getMessage());
+            assertNoArtifactOrPartialDownload();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void failedResponsesNeverPublishAnArtifact() throws Exception {
+        final var jar = jarFixture();
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (final var client = HttpClient.newHttpClient()) {
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    exchange.sendResponseHeaders(206, jar.length);
+                    exchange.getResponseBody().write(jar);
                 }
             });
             server.start();
@@ -239,13 +320,27 @@ class MavenResolverTest {
             final var failure = assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
             assertEquals(1, failure.getSuppressed().length);
             assertTrue(failure.getSuppressed()[0].getMessage().contains("HTTP 206"));
-            final var artifact = repository.resolve(ARTIFACT);
-            assertFalse(Files.exists(artifact));
-            try (final var files = Files.list(artifact.getParent())) {
-                assertTrue(files.findAny().isEmpty());
-            }
+            assertNoArtifactOrPartialDownload();
         } finally {
             server.stop(0);
         }
+    }
+
+    private void assertNoArtifactOrPartialDownload() throws IOException {
+        final var artifact = repository.resolve(ARTIFACT);
+        assertFalse(Files.exists(artifact));
+        try (final var files = Files.list(artifact.getParent())) {
+            assertTrue(files.findAny().isEmpty());
+        }
+    }
+
+    static byte[] jarFixture() throws IOException {
+        final var bytes = new ByteArrayOutputStream();
+        try (final var jar = new JarOutputStream(bytes)) {
+            jar.putNextEntry(new JarEntry("artifact.txt"));
+            jar.write("test artifact".getBytes(UTF_8));
+            jar.closeEntry();
+        }
+        return bytes.toByteArray();
     }
 }

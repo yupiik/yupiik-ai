@@ -12,12 +12,17 @@ yca.maven.repositories.0.includes=com/example
 yca.maven.repositories.1.url=https://repo.maven.apache.org/maven2/
 yca.maven.repositories.1.excludes=com/example
 yca.maven.settingsXml=/path/to/trusted/settings.xml
+yca.maven.maxDownloadBytes=104857600
 ----
 
 On a cache miss, matching repositories are tried in list order.
+The resolver streams each JAR download to a temporary file, enforcing `yca.maven.maxDownloadBytes` even when the response has no `Content-Length` header.
+The limit is a positive byte count and defaults to 104,857,600 bytes (100 MiB); it does not apply to existing local JARs.
+A download is published atomically only if it can be opened as a JAR; an oversized or unreadable download is discarded and the resolver tries the next matching repository.
 Includes and excludes match slash-separated path prefixes at segment boundaries; excludes win and an empty include list allows all paths.
 An optional `id` selects the matching `<servers><server><id>` entry in the user settings file; a missing file or unmatched ID means anonymous access.
 `yca.maven.settingsXml` defaults to `~/.m2/settings.xml` and is only read when attempting a named repository after a local cache miss.
+If settings cannot be read or parsed, the named repository attempt fails without sending a request, and repositories without an ID can still be tried.
 Local-only reads never consult settings or make network requests.
 
 The supported settings are `<username>` and `<password>` for preemptive Basic authentication, and `<configuration><httpHeaders><property><name>...` with a companion `<value>` for each header.

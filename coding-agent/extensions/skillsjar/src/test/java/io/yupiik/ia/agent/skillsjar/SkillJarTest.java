@@ -70,13 +70,32 @@ class SkillJarTest {
     }
 
     @Test
+    void readsAnExplicitSkillFileAndResourcesRelativeToIt() throws IOException {
+        final var jar = jar(Map.of(
+                "custom/instructions.md", "Custom instructions".getBytes(UTF_8),
+                "custom/SKILL.md", "Not selected".getBytes(UTF_8),
+                "custom/guide.txt", "Guide".getBytes(UTF_8),
+                "root-instructions", "Root instructions".getBytes(UTF_8)));
+        assertEquals("custom/instructions.md", SkillJar.validateEntry("custom/instructions.md"));
+        assertEquals(
+                "Custom instructions",
+                archive.read(jar, "custom/instructions.md").body());
+        assertEquals("Guide", archive.resource(jar, "custom/instructions.md", "guide.txt"));
+        assertEquals("Root instructions", archive.read(jar, "root-instructions").body());
+        assertThrows(NoSuchFileException.class, () -> archive.read(jar, "custom/Instructions.md"));
+    }
+
+    @Test
     void rejectsAbsoluteAndAmbiguousPathsAndDirectoryEntries() throws IOException {
         final var jar = jar(Map.of(SELECTED, "Body".getBytes(UTF_8), "skills/selected/dir/", new byte[0]));
-        for (final var path : List.of("../secret", "/secret", "C:/secret", "./secret", "a//b", "a\\b", "a/../b", "")) {
+        assertThrows(IllegalArgumentException.class, () -> SkillJar.validateEntry(null));
+        for (final var path : List.of(
+                "../secret", "/secret", "C:/secret", "./secret", "a//b", "a\\b", "a/../b", "a/", "a/ /b", "a\nb", "")) {
+            assertThrows(IllegalArgumentException.class, () -> SkillJar.validateEntry(path), path);
             assertThrows(IllegalArgumentException.class, () -> archive.resource(jar, SELECTED, path), path);
-            assertThrows(IllegalArgumentException.class, () -> archive.read(jar, path + "/SKILL.md"), path);
+            assertThrows(IllegalArgumentException.class, () -> archive.read(jar, path), path);
         }
-        assertThrows(IllegalArgumentException.class, () -> archive.read(jar, "skills/selected/readme.md"));
+        assertThrows(NoSuchFileException.class, () -> archive.read(jar, "skills/selected/dir"));
         assertThrows(NoSuchFileException.class, () -> archive.resource(jar, SELECTED, "dir"));
     }
 

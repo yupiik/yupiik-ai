@@ -22,8 +22,23 @@ import java.util.List;
 
 /** A source of skills outside the canonical knowledge authority. */
 public interface SkillLoader {
+    /** Lists declarations in discovery order, including those whose contents are not yet available. */
     List<SkillLocator.SkillDescriptor> catalog(CodingAgentConfiguration configuration, Path workdir) throws IOException;
 
-    /** Loads the skill body when {@code resource} is null; returns null if the skill is not declared. */
+    /**
+     * Whether this loader declares the name, independent of companion resource availability.
+     * A loader may override this to check declarations without collecting metadata.
+     */
+    default boolean owns(final CodingAgentConfiguration configuration, final Path workdir, final String name)
+            throws IOException {
+        return catalog(configuration, workdir).stream()
+                .anyMatch(skill -> skill.name().equals(name));
+    }
+
+    /**
+     * Loads the skill body when {@code resource} is null. For a body, null means the name is not declared;
+     * a declared but unreadable body must fail rather than let another loader supply it. For a resource,
+     * null may also mean the owning loader does not have the requested resource.
+     */
     String load(CodingAgentConfiguration configuration, Path workdir, String name, String resource) throws IOException;
 }

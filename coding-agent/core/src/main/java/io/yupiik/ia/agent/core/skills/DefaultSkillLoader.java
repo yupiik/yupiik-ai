@@ -38,6 +38,11 @@ public class DefaultSkillLoader implements SkillLoader {
     }
 
     @Override
+    public boolean owns(final CodingAgentConfiguration configuration, final Path workdir, final String name) {
+        return find(configuration, name, workdir) != null;
+    }
+
+    @Override
     public String load(
             final CodingAgentConfiguration configuration,
             final Path projectDir,
@@ -144,11 +149,10 @@ public class DefaultSkillLoader implements SkillLoader {
                     if (!seen.add(skillDir.getFileName().toString())) {
                         continue;
                     }
-                    try {
-                        final var raw = Files.readString(skillFile);
+                    try (final var reader = Files.newBufferedReader(skillFile)) {
                         final var name = skillDir.getFileName().toString();
                         out.add(new SkillDescriptor(
-                                name, parser.parse(raw, name).description()));
+                                name, parser.readMetadata(reader, name).description()));
                     } catch (final IOException e) {
                         // skip unreadable
                     }

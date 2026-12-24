@@ -44,7 +44,8 @@ class BoundAccessCoherentReadTest {
         Files.createDirectories(jar.getParent());
         try (final var zip = new ZipOutputStream(Files.newOutputStream(jar))) {
             for (final var entry : Map.of(
-                            "checks/SKILL.md", "---\nname: check\ndescription: Check things\n---\nRun the checks!\n",
+                            "checks/instructions.md",
+                                    "---\nname: check\ndescription: Check things\n---\nRun the checks!\n",
                             "checks/examples/demo.md", "Example input",
                             "other/SKILL.md", "---\nname: other\ndescription: Another skill\n---\nDo not read.\n")
                     .entrySet()) {
@@ -54,8 +55,9 @@ class BoundAccessCoherentReadTest {
             }
         }
         final var catalog = Map.of(
-                "global", new SkillJarRegistration("example:check:1", "checks/SKILL.md", true, null),
-                "scoped", new SkillJarRegistration("example:check:1", "checks/SKILL.md", false, List.of("audit")),
+                "global", new SkillJarRegistration("example:check:1", "checks/instructions.md", true, null),
+                "scoped",
+                        new SkillJarRegistration("example:check:1", "checks/instructions.md", false, List.of("audit")),
                 "disabled", new SkillJarRegistration("example:check:1", "other/SKILL.md", null, null),
                 "missing", new SkillJarRegistration("example:missing:1", "SKILL.md", true, null));
         try (final var fixture = new Fixture(directory);

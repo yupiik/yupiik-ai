@@ -318,6 +318,10 @@ class CanonicalAuthorityTest {
             };
             final var unsupported = Selection.canonicalRequired(noChild);
             assertTrue(LOCATOR.catalog(configuration, root, unsupported).isEmpty());
+            assertTrue(LOCATOR.availableSkills(configuration, root, unsupported).isEmpty());
+            assertTrue(LOCATOR.skillNames(configuration, root, unsupported).isEmpty());
+            assertTrue(
+                    LOCATOR.filesystemSkills(configuration, root, unsupported).isEmpty());
             assertNull(LOCATOR.skill(configuration, "legacy", root, unsupported));
             assertNull(LOCATOR.skillResource(configuration, "legacy", "example.md", root, unsupported));
             assertThrows(

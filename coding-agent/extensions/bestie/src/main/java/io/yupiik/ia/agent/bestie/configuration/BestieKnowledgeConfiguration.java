@@ -9,6 +9,7 @@ package io.yupiik.ia.agent.bestie.configuration;
 import io.yupiik.fusion.framework.build.api.configuration.Property;
 import io.yupiik.fusion.framework.build.api.json.JsonModel;
 import io.yupiik.ia.agent.maven.MavenCoordinate;
+import io.yupiik.ia.agent.skillsjar.SkillJar;
 import java.util.List;
 import java.util.Map;
 
@@ -36,7 +37,7 @@ public record BestieKnowledgeConfiguration(
             @Property(documentation = "Exact Maven groupId:artifactId:version of a locally installed JAR.")
             String gav,
 
-            @Property(documentation = "Exact case-sensitive SKILL.md path inside the JAR.")
+            @Property(documentation = "Exact case-sensitive path to the skill file inside the JAR.")
             String entry,
 
             @Property(documentation = "Enable in all applicable sessions. Off by default.")
@@ -47,27 +48,9 @@ public record BestieKnowledgeConfiguration(
                             "Enable only in the listed task IDs and their child sessions, unless global is true.")
             List<String> tasks) {
         public SkillJarRegistration {
-            MavenCoordinate.artifactPath(gav);
-            if (entry == null
-                    || entry.contains("\\")
-                    || entry.contains(":")
-                    || entry.codePoints().anyMatch(Character::isISOControl)) {
-                throw invalidEntry();
-            }
-            final var segments = entry.split("/", -1);
-            for (final var segment : segments) {
-                if (segment.isBlank() || ".".equals(segment) || "..".equals(segment)) {
-                    throw invalidEntry();
-                }
-            }
-            if (!"SKILL.md".equals(segments[segments.length - 1])) {
-                throw invalidEntry();
-            }
+            MavenCoordinate.validate(gav);
+            SkillJar.validateEntry(entry);
             tasks = tasks == null ? List.of() : List.copyOf(tasks);
-        }
-
-        private static IllegalArgumentException invalidEntry() {
-            return new IllegalArgumentException("SkillsJar requires an exact relative SKILL.md archive entry");
         }
 
         public boolean enabledFor(final String task) {

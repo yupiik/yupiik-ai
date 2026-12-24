@@ -15,7 +15,9 @@
  */
 package io.yupiik.ia.agent.maven;
 
+import static io.yupiik.ia.agent.maven.MavenResolverTest.jarFixture;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -51,6 +53,7 @@ class MavenSettingsResolutionTest {
 
     @Test
     void scopesInterpolatedCredentialsAndNeverFollowsRedirects() throws Exception {
+        final var jar = jarFixture();
         final var env = System.getenv("PATH");
         final var requests = new ConcurrentLinkedQueue<Request>();
         final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -71,8 +74,8 @@ class MavenSettingsResolutionTest {
                         exchange.getResponseHeaders().set("Location", base + "/redirect");
                         exchange.sendResponseHeaders(302, -1);
                     } else if (path.equals("/public=repo/" + ARTIFACT)) {
-                        exchange.sendResponseHeaders(200, 1);
-                        exchange.getResponseBody().write('x');
+                        exchange.sendResponseHeaders(200, jar.length);
+                        exchange.getResponseBody().write(jar);
                     } else {
                         exchange.sendResponseHeaders(404, -1);
                     }
@@ -124,7 +127,7 @@ class MavenSettingsResolutionTest {
                     final var sameCipherer = container.lookup(MavenCipherer.class)) {
                 assertSame(resolver.instance(), sameResolver.instance());
                 assertSame(cipherer.instance(), sameCipherer.instance());
-                assertEquals("x", Files.readString(resolver.instance().resolve(GAV)));
+                assertArrayEquals(jar, Files.readAllBytes(resolver.instance().resolve(GAV)));
             }
             assertEquals(
                     List.of(
@@ -162,13 +165,49 @@ class MavenSettingsResolutionTest {
             assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));
             final var artifact = repository.resolve(ARTIFACT);
             Files.createDirectories(artifact.getParent());
-            Files.writeString(artifact, "cached");
+            Files.write(artifact, jarFixture());
             assertEquals(artifact, resolver.local(GAV));
             assertEquals(artifact, resolver.resolve(GAV));
             Files.delete(artifact);
-            final var failure = assertThrows(IOException.class, () -> resolver.resolve(GAV));
-            assertEquals("Cannot read Maven settings.xml", failure.getMessage());
+            final var failure = assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
+            assertEquals(1, failure.getSuppressed().length);
+            assertEquals("Cannot read Maven settings.xml", failure.getSuppressed()[0].getMessage());
             assertFalse(diagnostics(failure).contains("notAllowed"));
+        }
+    }
+
+    @Test
+    void unreadableSettingsSkipNamedRepositoriesAndStillAllowAnonymousFallback() throws Exception {
+        final var jar = jarFixture();
+        final var requests = new ConcurrentLinkedQueue<Request>();
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (final var client = HttpClient.newHttpClient()) {
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    final var headers = exchange.getRequestHeaders();
+                    requests.add(new Request(
+                            exchange.getRequestURI().getPath(),
+                            headers.getFirst("Authorization"),
+                            headers.getFirst("X-Test-Token")));
+                    exchange.sendResponseHeaders(200, jar.length);
+                    exchange.getResponseBody().write(jar);
+                }
+            });
+            server.start();
+            final var base = "http://127.0.0.1:" + server.getAddress().getPort();
+            final var resolver = new MavenResolver(
+                    new MavenConfiguration(
+                            directory.resolve("repo").toString(),
+                            List.of(
+                                    new Repository("first", base + "/private1"),
+                                    new Repository("second", base + "/private2"),
+                                    new Repository(null, base + "/public")),
+                            writeSettings("<settings>").toString()),
+                    client);
+            assertArrayEquals(jar, Files.readAllBytes(resolver.resolve(GAV)));
+            assertEquals(List.of(new Request("/public/" + ARTIFACT, null, null)), List.copyOf(requests));
+        } finally {
+            server.stop(0);
         }
     }
 

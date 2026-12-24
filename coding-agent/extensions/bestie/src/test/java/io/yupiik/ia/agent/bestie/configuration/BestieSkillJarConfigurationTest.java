@@ -48,7 +48,7 @@ class BestieSkillJarConfigurationTest {
                 Map.of("gav", "test:check:[1,2)", "entry", "SKILL.md"),
                 Map.of("gav", "test:check:jar:1", "entry", "SKILL.md"),
                 Map.of("gav", "test:check:1", "entry", "../SKILL.md"),
-                Map.of("gav", "test:check:1", "entry", "review/skill.md"),
+                Map.of("gav", "test:check:1", "entry", "review//instructions.md"),
                 Map.of("gav", "test:check:1", "entry", "SKILL.md", "global", "true"),
                 Map.of("gav", "test:check:1", "entry", "SKILL.md", "tasks", List.of("unknown")),
                 Map.of("gav", "test:check:1", "entry", "SKILL.md", "tasks", List.of("audit", "audit")))) {

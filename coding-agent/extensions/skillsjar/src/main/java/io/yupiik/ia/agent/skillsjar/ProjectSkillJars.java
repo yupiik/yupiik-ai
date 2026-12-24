@@ -26,6 +26,7 @@ import io.yupiik.ia.agent.maven.MavenCoordinate;
 import io.yupiik.ia.agent.maven.MavenResolver;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -61,14 +62,30 @@ public class ProjectSkillJars implements SkillLoader {
         for (final var entry : declarations(agentConfiguration, workdir).entrySet()) {
             final var selection = entry.getValue();
             try {
-                final var skill = archive.read(resolver.local(selection.gav()), selection.entry());
+                final Path jar;
+                try {
+                    jar = resolver.local(selection.gav());
+                } catch (final NoSuchFileException e) {
+                    skills.add(new SkillLocator.SkillDescriptor(
+                            entry.getKey(),
+                            "Unavailable: " + selection.gav() + "; not cached, resolved on first use."));
+                    continue;
+                }
+                final var skill = archive.read(jar, selection.entry());
                 skills.add(new SkillLocator.SkillDescriptor(entry.getKey(), skill.description()));
             } catch (final IOException | IllegalArgumentException e) {
                 skills.add(new SkillLocator.SkillDescriptor(
-                        entry.getKey(), "Unavailable: " + selection.gav() + "; resolved on first use."));
+                        entry.getKey(),
+                        "Unavailable: " + selection.gav() + "; cached archive is invalid or unreadable."));
             }
         }
         return skills;
+    }
+
+    @Override
+    public boolean owns(final CodingAgentConfiguration configuration, final Path workdir, final String name)
+            throws IOException {
+        return declarations(configuration, workdir).containsKey(name);
     }
 
     @Override
@@ -81,6 +98,9 @@ public class ProjectSkillJars implements SkillLoader {
         final var selection = declarations(agentConfiguration, workdir).get(name);
         if (selection == null) {
             return null;
+        }
+        if (resource != null) {
+            SkillJar.validateEntry(resource);
         }
         final Path jar;
         try {
@@ -138,10 +158,13 @@ public class ProjectSkillJars implements SkillLoader {
                     throw new IOException("Expected an exact release GAV for skill '" + name + "': " + manifest, e);
                 }
                 final var override = skill.entry();
-                if (override != null && override.isBlank()) {
-                    throw new IOException("Expected a nonblank entry override for skill '" + name + "': " + manifest);
+                final String entry;
+                try {
+                    entry = SkillJar.validateEntry(
+                            override == null ? "META-INF/skills/" + name + "/SKILL.md" : override);
+                } catch (final IllegalArgumentException e) {
+                    throw new IOException("Invalid SkillsJar entry for skill '" + name + "': " + e.getMessage(), e);
                 }
-                final var entry = override == null ? "META-INF/skills/" + name + "/SKILL.md" : override;
                 if (entries.putIfAbsent(name, new Entry(skill.gav(), entry)) != null) {
                     throw new IOException("Duplicate SkillsJar name '" + name + "': " + manifest);
                 }

@@ -26,6 +26,7 @@ import io.yupiik.fusion.framework.api.scope.DefaultScoped;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
+import io.yupiik.ia.agent.core.skills.SkillLocator.SkillDescriptor;
 import io.yupiik.ia.agent.maven.MavenConfiguration;
 import io.yupiik.ia.agent.maven.MavenResolver;
 import java.io.IOException;
@@ -51,7 +52,7 @@ class ProjectSkillJarsTest {
         try (final var jar = new JarOutputStream(Files.newOutputStream(artifact))) {
             for (final var entry : Map.of(
                             "META-INF/skills/review/SKILL.md", "Conventional instructions",
-                            "custom/SKILL.md", "Custom instructions")
+                            "custom/instructions.md", "Custom instructions")
                     .entrySet()) {
                 jar.putNextEntry(new JarEntry(entry.getKey()));
                 jar.write(entry.getValue().getBytes(UTF_8));
@@ -63,7 +64,7 @@ class ProjectSkillJarsTest {
         Files.writeString(manifest, """
                 {"skills":[
                   {"name":"review","gav":"example:skills:1"},
-                  {"name":"other","gav":"example:skills:1","entry":"custom/SKILL.md"}
+                  {"name":"other","gav":"example:skills:1","entry":"custom/instructions.md"}
                 ]}
                 """);
         final var settings = new SkillsJarConfiguration(SkillsJarConfiguration.DEFAULT_MAX_ENTRY_BYTES);
@@ -84,6 +85,55 @@ class ProjectSkillJarsTest {
             assertEquals("Conventional instructions", loader.load(configuration.instance(), project, "review", null));
             assertEquals("Custom instructions", loader.load(configuration.instance(), project, "other", null));
             assertEquals(2, loader.sync(configuration.instance(), project));
+
+            final var broken = repository.resolve("example/skills/2/skills-2.jar");
+            Files.createDirectories(broken.getParent());
+            Files.writeString(broken, "Not a JAR");
+            Files.writeString(manifest, """
+                    {"skills":[
+                      {"name":"missing-archive","gav":"example:skills:3"},
+                      {"name":"broken-archive","gav":"example:skills:2"},
+                      {"name":"missing-entry","gav":"example:skills:1","entry":"private/missing.md"}
+                    ]}
+                    """);
+            assertEquals(
+                    List.of(
+                            new SkillDescriptor(
+                                    "missing-archive",
+                                    "Unavailable: example:skills:3; not cached, resolved on first use."),
+                            new SkillDescriptor(
+                                    "broken-archive",
+                                    "Unavailable: example:skills:2; cached archive is invalid or unreadable."),
+                            new SkillDescriptor(
+                                    "missing-entry",
+                                    "Unavailable: example:skills:1; cached archive is invalid or unreadable.")),
+                    loader.catalog(configuration.instance(), project));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> loader.load(configuration.instance(), project, "missing-archive", "../guide.md"));
+
+            Files.writeString(manifest, """
+                    {"skills":[
+                      {"name":"missing-archive","gav":"example:skills:3"},
+                      {"name":"invalid-entry","gav":"example:skills:1","entry":"custom/../instructions.md"}
+                    ]}
+                    """);
+            final var invalidEntry = "Invalid SkillsJar entry for skill 'invalid-entry': "
+                    + "Expected a relative JAR entry path without empty or dot segments";
+            assertEquals(
+                    invalidEntry,
+                    assertThrows(
+                                    IOException.class,
+                                    () -> loader.load(configuration.instance(), project, "missing-archive", null))
+                            .getMessage());
+            assertEquals(
+                    invalidEntry,
+                    assertThrows(IOException.class, () -> loader.sync(configuration.instance(), project))
+                            .getMessage());
+            assertEquals(
+                    invalidEntry,
+                    assertThrows(IOException.class, () -> loader.catalog(configuration.instance(), project))
+                            .getMessage());
 
             for (final var invalid : List.of("""
                     {"skills":[{"name":"review","gav":"example:skills:1","entry":""}]}

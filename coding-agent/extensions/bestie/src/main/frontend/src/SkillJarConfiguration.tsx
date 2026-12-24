@@ -2,7 +2,11 @@ import { useState, type FormEvent } from 'react';
 import { isConfigurationDocument as isObject, type ConfigurationDocument } from './configuration';
 
 const idPattern = '[A-Za-z0-9][A-Za-z0-9_\\-]{0,63}';
-const exactGav = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*:[A-Za-z0-9_-][A-Za-z0-9_.-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
+const exactGav = (gav: string) => {
+  const parts = gav.split(':');
+  return parts.length === 3 && parts.every(part => part && part !== '.' && part !== '..' && !/[\s\\/%\u0000-\u001f\u007f-\u009f]/.test(part))
+    && parts[0].split('.').every(Boolean) && !/^(?:LATEST|RELEASE|SNAPSHOT)$|-SNAPSHOT$|[\[\](),]/i.test(parts[2]);
+};
 const object = (value: unknown) => isObject(value) ? value : {};
 const text = (form: FormData, key: string) => String(form.get(key) ?? '').trim();
 const storedText = (value: unknown) => typeof value === 'string' ? value : '';
@@ -39,14 +43,14 @@ export function SkillJarConfiguration({ document, readOnly, onChange }: {
       setError('Enter an unused Skill ID of up to 64 letters, digits, underscores, or hyphens, starting with a letter or digit.');
       return;
     }
-    if (!exactGav.test(gav) || /:(LATEST|RELEASE)$/i.test(gav)) {
+    if (!exactGav(gav)) {
       setError('Enter an exact Maven groupId:artifactId:version, without ranges or aliases.');
       return;
     }
     const segments = entry.split('/');
-    if (segments.at(-1) !== 'SKILL.md' || /[\\:\u0000-\u001f\u007f-\u009f]/.test(entry)
+    if (/[\\:\u0000-\u001f\u007f-\u009f]/.test(entry)
       || segments.some(segment => !segment.trim() || segment === '.' || segment === '..')) {
-      setError('Enter the exact relative SKILL.md entry inside the JAR.');
+      setError('Enter the exact relative path to the skill file inside the JAR.');
       return;
     }
     if (new Set(tasks).size !== tasks.length || tasks.some(task => !new RegExp(`^${idPattern}$`).test(task))) {

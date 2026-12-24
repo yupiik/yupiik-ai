@@ -463,7 +463,7 @@ public final class BestieConfigurationMerger {
             booleanField(registration, "global");
             if (!(registration.get("gav") instanceof String gav)
                     || !(registration.get("entry") instanceof String entry)) {
-                throw new IllegalArgumentException("SkillsJar requires a Maven GAV and an exact SKILL.md entry");
+                throw new IllegalArgumentException("SkillsJar requires a Maven GAV and an exact skill file entry");
             }
             new SkillJarRegistration(
                     gav,
