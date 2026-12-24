@@ -307,6 +307,31 @@ class MarkdownLinesTest {
     }
 
     @Test
+    void tableKeepsShortFieldsIntactInAProseHeavyGrid() {
+        final var md = """
+                | ID | Owner | Status | Due | Prio | Description |
+                |---|---|---|---|---|---|
+                | T-101 | Romain | In progress | 24 Dec 2026 | High | Improve the rendering of long tables so that every row is easy to identify, even when the description wraps over several physical lines. |
+                """;
+        final var lines = plain(renderer.render(md, 80, Style.EMPTY, MarkdownStyles.DEFAULTS));
+        assertTrue(lines.stream().anyMatch(line -> line.contains("│ In progress │ 24 Dec 2026 │")), lines.toString());
+        assertTrue(lines.stream().allMatch(line -> TableRenderer.displayWidth(line) == 80), lines.toString());
+    }
+
+    @Test
+    void tableUsesSpaceFromSmallColumnsToAvoidSplittingIdentifiers() {
+        final var md = """
+                | Module | Tests | Result | Notes |
+                |---|---|---|---|
+                | `maven-repository-knowledge` | 21 | Pass | This longer note describes how the module behaves when Maven artifact metadata is missing from the local cache and has to be indexed before use. |
+                """;
+        final var lines = plain(renderer.render(md, 80, Style.EMPTY, MarkdownStyles.DEFAULTS));
+        assertTrue(
+                lines.stream().anyMatch(line -> line.startsWith("│ maven-repository-knowledge │")), lines.toString());
+        assertTrue(lines.stream().allMatch(line -> TableRenderer.displayWidth(line) == 80), lines.toString());
+    }
+
+    @Test
     void tableCellInlineCodeIsKept() {
         // inline code (`Code` nodes have no Text child) must not be dropped from cells
         final var md = """

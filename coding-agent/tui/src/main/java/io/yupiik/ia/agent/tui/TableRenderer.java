@@ -147,16 +147,14 @@ public final class TableRenderer {
         final var frame = (columns + 1) + CELL_PAD * columns; // borders + per-cell padding
         final var contentBudget = Math.max(1, avail - frame);
         final var natural = new int[columns];
-        final var wordWidths = new int[columns];
         Arrays.fill(natural, 1);
-        final var share = Math.max(1, contentBudget / columns);
         if (header != null) {
-            measure(header, natural, wordWidths, share);
+            measureNatural(header, natural);
         }
         for (final var row : rows) {
-            measure(row, natural, wordWidths, share);
+            measureNatural(row, natural);
         }
-        final var widths = fit(natural, wordWidths, contentBudget, share);
+        final var widths = fit(header, rows, natural, contentBudget);
         final var listWidths = new ArrayList<Integer>(widths.length);
         for (final var w : widths) {
             listWidths.add(w);
@@ -188,16 +186,20 @@ public final class TableRenderer {
         return out;
     }
 
-    private static void measure(final List<Cell> row, final int[] natural, final int[] wordWidths, final int share) {
+    private static void measureNatural(final List<Cell> row, final int[] natural) {
         for (int i = 0; i < row.size(); i++) {
             final var spans = row.get(i).spans();
-            if (isBlank(spans)) {
-                continue;
+            if (!isBlank(spans)) {
+                natural[i] = Math.max(natural[i], spanWidth(spans));
             }
-            final var width = spanWidth(spans);
-            natural[i] = Math.max(natural[i], width);
-            if (wordWidths[i] < share && wordWidths[i] < width) {
-                for (final var word : words(spans)) {
+        }
+    }
+
+    private static void measureWords(
+            final List<Cell> row, final int[] natural, final int[] wordWidths, final int share) {
+        for (int i = 0; i < row.size(); i++) {
+            if (natural[i] > share && wordWidths[i] < share) {
+                for (final var word : words(row.get(i).spans())) {
                     wordWidths[i] = Math.max(wordWidths[i], spanWidth(word));
                     if (wordWidths[i] >= share) {
                         break;
@@ -228,14 +230,24 @@ public final class TableRenderer {
     /**
      * Scales the natural widths to fit {@code budget}: when the natural total
      * already fits, keep the table content-tight. Otherwise, a column that fits
-     * in its equal share keeps its natural width. Larger columns reserve space
+     * in its fair share keeps its natural width. Larger columns reserve space
      * for word wrapping, capped at that share so an unusually long token cannot
      * crowd out other columns. Distribute the remainder by unmet demand.
      */
-    private static int[] fit(final int[] natural, final int[] wordWidths, final int budget, final int share) {
+    private static int[] fit(
+            final List<Cell> header, final List<List<Cell>> rows, final int[] natural, final int budget) {
         final var total = sum(natural);
         if (total <= budget) {
             return natural;
+        }
+
+        final var share = fairShare(natural, budget);
+        final var wordWidths = new int[natural.length];
+        if (header != null) {
+            measureWords(header, natural, wordWidths, share);
+        }
+        for (final var row : rows) {
+            measureWords(row, natural, wordWidths, share);
         }
 
         final var widths = new int[natural.length];
@@ -257,6 +269,21 @@ public final class TableRenderer {
             }
         }
         return widths;
+    }
+
+    /** Computes the share of the remaining columns after compact columns take only what they need. */
+    private static int fairShare(final int[] natural, final int budget) {
+        final var sorted = natural.clone();
+        Arrays.sort(sorted);
+        var remaining = budget;
+        for (int i = 0; i < sorted.length; i++) {
+            final var share = Math.max(1, remaining / (sorted.length - i));
+            if (sorted[i] > share) {
+                return share;
+            }
+            remaining -= sorted[i];
+        }
+        return 1;
     }
 
     private static int sum(final int[] values) {
