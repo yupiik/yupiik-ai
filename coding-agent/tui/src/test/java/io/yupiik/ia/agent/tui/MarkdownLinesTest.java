@@ -225,10 +225,60 @@ class MarkdownLinesTest {
                 | a | bb |
                 |---|----|
                 | 1 | 22 |
+                | 3 | 44 |
                 """;
+        final var lines = renderer.render(md, 80, Style.EMPTY, MarkdownStyles.DEFAULTS);
         assertEquals(
-                List.of("┌───┬────┐", "│ a │ bb │", "├───┼────┤", "│ 1 │ 22 │", "└───┴────┘"),
-                plain(renderer.render(md, 80, Style.EMPTY, MarkdownStyles.DEFAULTS)));
+                List.of(
+                        "┌───┬────┐",
+                        "│ a │ bb │",
+                        "├───┼────┤",
+                        "│ 1 │ 22 │",
+                        "├───┼────┤",
+                        "│ 3 │ 44 │",
+                        "└───┴────┘"),
+                plain(lines));
+        for (final var heading : List.of("a", "bb")) {
+            assertTrue(lines.get(1).spans().stream()
+                    .anyMatch(span -> span.content().equals(heading)
+                            && span.style().effectiveModifiers().contains(Modifier.BOLD)));
+        }
+    }
+
+    @Test
+    void wrappedTableKeepsLabelsReadableAndMarksLogicalRows() {
+        final var md = """
+                | Layer | Recommendation |
+                |---|---|
+                | Repository-root `AGENTS.md` | Add a short, always-visible trigger: before editing minisite docs or changing user-visible behavior, read the authoring guide and assess doc impact. Update the canonical page in the same PR, or say why no update is needed. A rule only under documentation/ would miss sessions launched at the repository root. |
+                | Existing `authoring.adoc` | Make it the single source of truth. Preserve its renderer, navigation, and generated-file conventions. |
+                | Tracked project skill | Add `.opencode/skills/yupiik-minisite-docs/SKILL.md`, a project path YCA already discovers. |
+                | CI and human review | Reuse the existing rendered-site acceptance test for links and anchors. |
+                """;
+        final var wide = plain(renderer.render(md, 80, Style.EMPTY, MarkdownStyles.DEFAULTS));
+        final var narrow = plain(renderer.render(md, 48, Style.EMPTY, MarkdownStyles.DEFAULTS));
+        for (final var label : List.of(
+                "Repository-root AGENTS.md",
+                "Existing authoring.adoc",
+                "Tracked project skill",
+                "CI and human review")) {
+            assertTrue(wide.stream().anyMatch(line -> line.startsWith("│ " + label + " ")), wide.toString());
+        }
+        assertTrue(narrow.stream().anyMatch(line -> line.startsWith("│ Repository-root ")), narrow.toString());
+        assertTrue(narrow.stream().anyMatch(line -> line.startsWith("│ AGENTS.md ")), narrow.toString());
+        assertTrue(narrow.stream().anyMatch(line -> line.startsWith("│ authoring.adoc ")), narrow.toString());
+        for (final var grid : List.of(wide, narrow)) {
+            final var width = grid == wide ? 80 : 48;
+            assertTrue(grid.stream().allMatch(line -> TableRenderer.displayWidth(line) == width), grid.toString());
+            assertEquals(4, grid.stream().filter(line -> line.startsWith("├")).count(), grid.toString());
+            for (final var start : List.of("Repository-root", "Existing", "Tracked", "CI and human")) {
+                final var firstLine = grid.stream()
+                        .filter(line -> line.startsWith("│ " + start))
+                        .findFirst()
+                        .orElseThrow();
+                assertTrue(grid.get(grid.indexOf(firstLine) - 1).startsWith("├"), grid.toString());
+            }
+        }
     }
 
     @Test
