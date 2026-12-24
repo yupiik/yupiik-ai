@@ -24,12 +24,14 @@ The supported settings are `<username>` and `<password>` for preemptive Basic au
 Use an `Authorization` header for a token *instead of* Basic authentication.
 Settings values support one pass of `${env.NAME}` or `${property.name}` interpolation; unresolved expressions fail the affected attempt without printing their values.
 Mirrors, profiles and Maven proxy settings are not supported.
-The resolver uses the injected HTTP transport directly and leaves redirect policy to its caller.
-YCA supplies its existing shared no-redirect transport, including the configured proxy and TLS policy.
+
+The resolver borrows the injected `java.net.http.HttpClient`; it neither closes the client nor overrides its redirect policy.
+YCA uses its existing shared HTTP client, including its configured proxy and TLS policy and its normal redirect handling.
+Only use repositories and redirect destinations you trust with your credentials; standalone callers can disable redirects on the client they supply.
 Credential-bearing requests require HTTPS by default, including loopback.
 For a trusted HTTP repository only, set `yca.maven.repositories.<index>.allowCredentialsOverHttp` to true.
 WARNING: HTTP does not encrypt credentials in transit.
-Keep TLS certificate verification enabled and JVM-level HTTP wire logging disabled when sending credentials.
+Keep TLS certificate verification enabled and disable HTTP debug and JVM-level wire logging when sending credentials.
 
 == Encrypted server passwords
 

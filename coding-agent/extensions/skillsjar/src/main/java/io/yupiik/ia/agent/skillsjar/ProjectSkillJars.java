@@ -39,26 +39,24 @@ public class ProjectSkillJars implements SkillLoader {
     private final JsonMapper mapper;
     private final MavenResolver resolver;
     private final SkillJar archive;
-    private final CodingAgentConfiguration agentConfiguration;
     private final SkillsJarConfiguration configuration;
 
     public ProjectSkillJars(
             final JsonMapper mapper,
             final MavenResolver resolver,
             final SkillJar archive,
-            final SkillsJarConfiguration configuration,
-            final CodingAgentConfiguration agentConfiguration) {
+            final SkillsJarConfiguration configuration) {
         this.mapper = mapper;
         this.archive = archive;
         this.configuration = configuration;
-        this.agentConfiguration = agentConfiguration;
         this.resolver = resolver;
     }
 
     @Override
-    public List<SkillLocator.SkillDescriptor> catalog(final Path workdir) throws IOException {
+    public List<SkillLocator.SkillDescriptor> catalog(
+            final CodingAgentConfiguration agentConfiguration, final Path workdir) throws IOException {
         final var skills = new ArrayList<SkillLocator.SkillDescriptor>();
-        for (final var entry : declarations(workdir).entrySet()) {
+        for (final var entry : declarations(agentConfiguration, workdir).entrySet()) {
             final var selection = entry.getValue();
             try {
                 final var skill = archive.read(resolver.local(selection.gav()), selection.entry());
@@ -72,8 +70,13 @@ public class ProjectSkillJars implements SkillLoader {
     }
 
     @Override
-    public String load(final Path workdir, final String name, final String resource) throws IOException {
-        final var selection = declarations(workdir).get(name);
+    public String load(
+            final CodingAgentConfiguration agentConfiguration,
+            final Path workdir,
+            final String name,
+            final String resource)
+            throws IOException {
+        final var selection = declarations(agentConfiguration, workdir).get(name);
         if (selection == null) {
             return null;
         }
@@ -89,15 +92,17 @@ public class ProjectSkillJars implements SkillLoader {
                 : archive.resource(jar, selection.entry(), resource);
     }
 
-    public int sync(final Path workdir) throws IOException, InterruptedException {
-        final var selections = declarations(workdir);
+    public int sync(final CodingAgentConfiguration agentConfiguration, final Path workdir)
+            throws IOException, InterruptedException {
+        final var selections = declarations(agentConfiguration, workdir);
         for (final var selection : selections.values()) {
             archive.read(resolver.resolve(selection.gav()), selection.entry());
         }
         return selections.size();
     }
 
-    private Map<String, Entry> declarations(final Path workdir) throws IOException {
+    private Map<String, Entry> declarations(final CodingAgentConfiguration agentConfiguration, final Path workdir)
+            throws IOException {
         if (!configuration.enabled()
                 || (agentConfiguration.skills() != null
                         && agentConfiguration.skills().exclusiveRoots())) {

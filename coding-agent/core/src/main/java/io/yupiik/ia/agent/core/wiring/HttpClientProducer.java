@@ -469,7 +469,7 @@ public class HttpClientProducer {
                     secretHeaderNames);
         }
 
-        public HttpClient noRedirectTransport() {
+        private HttpClient noRedirectTransport() {
             lock.lock();
             try {
                 if (closed) {

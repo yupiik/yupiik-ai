@@ -28,7 +28,6 @@ import io.yupiik.ia.agent.core.memory.MemoryStore;
 import io.yupiik.ia.agent.core.permissions.PermissionService;
 import io.yupiik.ia.agent.core.security.SecretRedactor;
 import io.yupiik.ia.agent.core.session.SessionMetadata;
-import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.todo.TodoStore;
 import io.yupiik.ia.agent.core.wiring.ProviderManager;
@@ -72,13 +71,6 @@ public class SystemPromptBuilder {
     private final SecretRedactor secretRedactor;
     private String sessionId;
 
-    /** Attach the optional project skill loader before rendering prompt content. */
-    public void attachSkillLocator(final SkillLocator locator) {
-        if (locator != null) {
-            this.skillLocator = locator;
-        }
-    }
-
     /** Bind before rendering any prompt content; a builder belongs to exactly one session. */
     public void attachSession(final String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
@@ -117,9 +109,9 @@ public class SystemPromptBuilder {
      */
     private String cachedMemorySection;
     /** Metadata only, frozen for this session just like its durable memory snapshot. */
-    private List<SkillLocator.SkillDescriptor> cachedFilesystemSkills;
+    private List<SkillLocator.SkillDescriptor> cachedSkills;
 
-    private SkillLocator skillLocator = new SkillLocator(new FrontmatterParser(), List.of());
+    private final SkillLocator skillLocator;
     /** Rendered once at successful setup, including the client headers and root-policy explanation. */
     private String retainedContext = "";
 
@@ -228,6 +220,7 @@ public class SystemPromptBuilder {
     }
 
     public SystemPromptBuilder(
+            final SkillLocator skillLocator,
             final CodingAgentConfiguration configuration,
             final MemoryStore memoryStore,
             final TodoStore todoStore,
@@ -239,6 +232,7 @@ public class SystemPromptBuilder {
             final SecretRedactor secretRedactor,
             final Path workdir) {
         this(
+                skillLocator,
                 configuration,
                 memoryStore,
                 todoStore,
@@ -253,6 +247,7 @@ public class SystemPromptBuilder {
     }
 
     public SystemPromptBuilder(
+            final SkillLocator skillLocator,
             final CodingAgentConfiguration configuration,
             final MemoryStore memoryStore,
             final TodoStore todoStore,
@@ -264,6 +259,7 @@ public class SystemPromptBuilder {
             final SecretRedactor secretRedactor,
             final Path workdir,
             final CanonicalKnowledgeAccess.Selection knowledgeSelection) {
+        this.skillLocator = Objects.requireNonNull(skillLocator, "skillLocator");
         this.knowledgeSelection = Objects.requireNonNull(knowledgeSelection, "knowledgeSelection");
         this.workdir = Objects.requireNonNull(workdir, "workdir");
         this.configuration = configuration;
@@ -282,6 +278,7 @@ public class SystemPromptBuilder {
     }
 
     protected SystemPromptBuilder(final Path workdir, final CanonicalKnowledgeAccess.Selection knowledgeSelection) {
+        this.skillLocator = null;
         this.knowledgeSelection = Objects.requireNonNull(knowledgeSelection, "knowledgeSelection");
         this.workdir = Objects.requireNonNull(workdir, "workdir");
         this.configuration = null;
@@ -491,16 +488,16 @@ public class SystemPromptBuilder {
         final var instructions = projectContext(workdir);
         final var optional = new ArrayList<String>();
         if (configuration.skills() != null && configuration.skills().enabled()) {
-            if (cachedFilesystemSkills == null) {
+            if (cachedSkills == null) {
                 try {
-                    cachedFilesystemSkills = skillLocator.catalog(configuration, workdir, knowledgeSelection);
+                    cachedSkills = skillLocator.catalog(configuration, workdir, knowledgeSelection);
                 } catch (final IOException e) {
                     optional.add("\nExternal skills could not be listed: " + e.getMessage());
-                    cachedFilesystemSkills = skillLocator.availableSkills(configuration, workdir, knowledgeSelection);
+                    cachedSkills = skillLocator.availableSkills(configuration, workdir, knowledgeSelection);
                 }
             }
-            if (!cachedFilesystemSkills.isEmpty()) {
-                optional.add("\n" + skillLocator.renderCatalog(cachedFilesystemSkills) + '\n');
+            if (!cachedSkills.isEmpty()) {
+                optional.add("\n" + skillLocator.renderCatalog(cachedSkills) + '\n');
             }
         }
         if (mavenRepositoryKnowledge != null

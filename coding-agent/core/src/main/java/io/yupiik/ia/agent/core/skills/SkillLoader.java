@@ -15,14 +15,15 @@
  */
 package io.yupiik.ia.agent.core.skills;
 
+import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Optional extension for project skills not supplied by the filesystem or canonical knowledge. */
+/** A source of skills outside the canonical knowledge authority. */
 public interface SkillLoader {
-    List<SkillLocator.SkillDescriptor> catalog(Path workdir) throws IOException;
+    List<SkillLocator.SkillDescriptor> catalog(CodingAgentConfiguration configuration, Path workdir) throws IOException;
 
     /** Loads the skill body when {@code resource} is null; returns null if the skill is not declared. */
-    String load(Path workdir, String name, String resource) throws IOException;
+    String load(CodingAgentConfiguration configuration, Path workdir, String name, String resource) throws IOException;
 }

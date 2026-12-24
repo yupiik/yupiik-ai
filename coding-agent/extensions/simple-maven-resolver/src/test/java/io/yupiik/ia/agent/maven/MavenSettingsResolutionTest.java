@@ -115,8 +115,8 @@ class MavenSettingsResolutionTest {
                                             return super.priority() + 1;
                                         }
                                     })
-                            .register(new ProvidedInstanceBean<MavenTransport>(
-                                    ApplicationScoped.class, MavenTransport.class, () -> () -> client))
+                            .register(
+                                    new ProvidedInstanceBean<>(ApplicationScoped.class, HttpClient.class, () -> client))
                             .start();
                     final var resolver = container.lookup(MavenResolver.class);
                     final var sameResolver = container.lookup(MavenResolver.class);

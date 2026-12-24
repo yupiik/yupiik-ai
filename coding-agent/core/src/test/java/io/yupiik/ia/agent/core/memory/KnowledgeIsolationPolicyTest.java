@@ -40,6 +40,7 @@ import io.yupiik.ia.agent.core.llm.Usage;
 import io.yupiik.ia.agent.core.maven.MavenRepositoryKnowledgeService;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
 import io.yupiik.ia.agent.core.session.AgentSessionService;
+import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.ToolContext;
@@ -59,7 +60,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class KnowledgeIsolationPolicyTest {
-    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+    private static final SkillLocator LOCATOR =
+            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
 
     @Nested
     @FusionSupport(modules = Isolated.Module.class)
@@ -211,7 +213,8 @@ class KnowledgeIsolationPolicyTest {
                     LOCATOR.availableSkills(configuration, root));
             assertEquals(selected, LOCATOR.find(configuration, "collision", temp.resolve("unrelated")));
             assertNull(LOCATOR.find(configuration, "ordinary-only", root));
-            final var tool = new SkillTool(configuration);
+            final var tool = new SkillTool(
+                    new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))), configuration);
             assertTrue(tool.execute(Map.of("name", "collision"), context(root))
                     .output()
                     .contains("selected body"));
@@ -392,7 +395,17 @@ class KnowledgeIsolationPolicyTest {
             final MavenRepositoryKnowledgeService maven,
             final Path root) {
         return new SystemPromptBuilder(
-                        configuration, null, null, null, null, null, new TodoPromptResolver(), maven, null, root)
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
+                        configuration,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new TodoPromptResolver(),
+                        maven,
+                        null,
+                        root)
                 .build("hello", null);
     }
 

@@ -17,7 +17,6 @@ package io.yupiik.ia.agent.core.agent;
 
 import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
-import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.codegraph.StructuralCodeGraph;
 import io.yupiik.ia.agent.core.configuration.AgentMode;
@@ -73,8 +72,7 @@ import java.util.stream.Stream;
 
 @ApplicationScoped
 public class SubagentRunner {
-    @Injection
-    SkillLocator skillLocator;
+    private final SkillLocator skillLocator;
 
     private final SubagentDeliveryBus deliveryBus;
     private final List<SubagentSessionHook> sessionHooks;
@@ -101,6 +99,7 @@ public class SubagentRunner {
     protected final QuotaSnapshotStore quotaStore;
 
     public SubagentRunner(
+            final SkillLocator skillLocator,
             final SubagentDeliveryBus deliveryBus,
             final List<SubagentSessionHook> sessionHooks,
             final ChatClient chatClient,
@@ -124,6 +123,7 @@ public class SubagentRunner {
             final BackoffSleeper backoffSleeper,
             final SecretRedactor secretRedactor,
             final QuotaSnapshotStore quotaStore) {
+        this.skillLocator = skillLocator;
         this.deliveryBus = Objects.requireNonNull(deliveryBus, "deliveryBus");
         this.sessionHooks = List.copyOf(sessionHooks);
         this.chatClient = chatClient;
@@ -150,6 +150,7 @@ public class SubagentRunner {
     }
 
     protected SubagentRunner() {
+        this.skillLocator = null;
         this.deliveryBus = null;
         this.sessionHooks = List.of();
         this.chatClient = null;
@@ -641,6 +642,7 @@ public class SubagentRunner {
         final var subagentPermissions = retained.permissions;
 
         final var subagentSystemPromptBuilder = new SystemPromptBuilder(
+                skillLocator,
                 configuration,
                 memoryStore,
                 subagentTodoStore,
@@ -652,7 +654,6 @@ public class SubagentRunner {
                 secretRedactor,
                 parentWorkdir,
                 childKnowledge);
-        subagentSystemPromptBuilder.attachSkillLocator(skillLocator);
         subagentSystemPromptBuilder.attachSession(subagentSessionId);
 
         final var subagentContextView = new ContextView(configuration.compression());

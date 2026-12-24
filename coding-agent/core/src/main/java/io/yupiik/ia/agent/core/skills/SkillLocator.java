@@ -19,12 +19,12 @@ import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Resolves skills (SKILL.md files) from the project hierarchy (searched upwards from the
@@ -33,11 +33,9 @@ import java.util.Objects;
  */
 @ApplicationScoped
 public class SkillLocator {
-    private final FrontmatterParser parser;
     private final List<SkillLoader> loaders;
 
-    public SkillLocator(final FrontmatterParser parser, final List<SkillLoader> loaders) {
-        this.parser = parser;
+    public SkillLocator(final List<SkillLoader> loaders) {
         this.loaders = loaders;
     }
 
@@ -77,39 +75,12 @@ public class SkillLocator {
                 : skillNames(configuration, workingDir);
     }
 
-    /** Uses the required session working directory, normalized before walking its ancestors. */
     public List<Path> skillDirectories(final CodingAgentConfiguration configuration, final Path workingDir) {
-        if (CanonicalKnowledgeAccess.resolve(configuration) != null) {
-            return List.of();
-        }
-        final var list = new ArrayList<Path>();
-        final var base = Objects.requireNonNull(workingDir, "workdir").normalize();
-        if (!base.isAbsolute()) {
-            throw new IllegalArgumentException("workdir must be absolute: " + workingDir);
-        }
-        if (configuration.skills() != null && configuration.skills().exclusiveRoots()) {
-            return configuration.skills().roots().stream().map(Path::of).toList();
-        }
-        final var walk = new ArrayList<Path>();
-        var dir = base;
-        walk.add(dir);
-        while (dir.getParent() != null) {
-            dir = dir.getParent();
-            walk.add(dir);
-        }
-        final var ancestors = walk.reversed();
-        ancestors.forEach(path -> list.add(path.resolve(".yca/skills")));
-        list.add(Path.of(configuration.resolveStorageHome(), "skills"));
-        final var home = configuration.resolveHome();
-        ancestors.forEach(path -> list.add(path.resolve(".agents/skills")));
-        list.add(Path.of(home, ".agents", "skills"));
-        for (final var path : ancestors) {
-            list.add(path.resolve(".opencode/skills"));
-            list.add(path.resolve(".claude/skills"));
-        }
-        list.add(Path.of(home, ".config", "opencode", "skills"));
-        list.add(Path.of(home, ".claude", "skills"));
-        return list;
+        return CanonicalKnowledgeAccess.resolve(configuration) != null
+                ? List.of()
+                : filesystem()
+                        .map(loader -> loader.skillDirectories(configuration, workingDir))
+                        .orElseGet(List::of);
     }
 
     public List<String> skillNames(final CodingAgentConfiguration configuration, final Path workingDir) {
@@ -119,47 +90,24 @@ public class SkillLocator {
                     .map(CanonicalKnowledgeAccess.Skill::id)
                     .toList();
         }
-        final var out = new ArrayList<String>();
-        for (final var dir : skillDirectories(configuration, workingDir)) {
-            if (!Files.isDirectory(dir)) {
-                continue;
-            }
-            try (final var dirs = Files.list(dir)) {
-                for (final var skillDir : dirs.sorted().toList()) {
-                    if (Files.isDirectory(skillDir) && Files.isRegularFile(skillDir.resolve("SKILL.md"))) {
-                        final var name = skillDir.getFileName().toString();
-                        if (!out.contains(name)) {
-                            out.add(name);
-                        }
-                    }
-                }
-            } catch (final Exception e) {
-                // skip unreadable dir
-            }
-        }
-        return out;
+        return filesystem()
+                .map(loader -> loader.skillNames(configuration, workingDir))
+                .orElseGet(List::of);
     }
 
     public Path find(final CodingAgentConfiguration configuration, final String name, final Path workingDir) {
-        for (final var dir : skillDirectories(configuration, workingDir)) {
-            if (!Files.isDirectory(dir)) {
-                continue;
-            }
-            try (final var dirs = Files.list(dir)) {
-                for (final var skillDir : dirs.toList()) {
-                    if (Files.isDirectory(skillDir)
-                            && skillDir.getFileName().toString().equals(name)) {
-                        final var file = skillDir.resolve("SKILL.md");
-                        if (Files.isRegularFile(file)) {
-                            return file;
-                        }
-                    }
-                }
-            } catch (final Exception e) {
-                // skip unreadable dir
-            }
-        }
-        return null;
+        return CanonicalKnowledgeAccess.resolve(configuration) != null
+                ? null
+                : filesystem()
+                        .map(loader -> loader.find(configuration, name, workingDir))
+                        .orElse(null);
+    }
+
+    private Optional<DefaultSkillLoader> filesystem() {
+        return loaders.stream()
+                .filter(DefaultSkillLoader.class::isInstance)
+                .map(DefaultSkillLoader.class::cast)
+                .findFirst();
     }
 
     /**
@@ -180,38 +128,9 @@ public class SkillLocator {
                     .map(s -> new SkillDescriptor(s.id(), s.description()))
                     .toList();
         }
-        final var out = new ArrayList<SkillDescriptor>();
-        final var seen = new HashSet<String>();
-        for (final var dir : skillDirectories(configuration, workingDir)) {
-            if (!Files.isDirectory(dir)) {
-                continue;
-            }
-            try (final var dirs = Files.list(dir)) {
-                for (final var skillDir : dirs.sorted().toList()) {
-                    if (!Files.isDirectory(skillDir)) {
-                        continue;
-                    }
-                    final var skillFile = skillDir.resolve("SKILL.md");
-                    if (!Files.isRegularFile(skillFile)) {
-                        continue;
-                    }
-                    if (!seen.add(skillDir.getFileName().toString())) {
-                        continue;
-                    }
-                    try {
-                        final var raw = Files.readString(skillFile);
-                        final var name = skillDir.getFileName().toString();
-                        out.add(new SkillDescriptor(
-                                name, parser.parse(raw, name).description()));
-                    } catch (final IOException e) {
-                        // skip unreadable
-                    }
-                }
-            } catch (final IOException e) {
-                // skip unreadable dir
-            }
-        }
-        return out;
+        return filesystem()
+                .map(loader -> loader.catalog(configuration, workingDir))
+                .orElseGet(List::of);
     }
 
     /**
@@ -283,8 +202,7 @@ public class SkillLocator {
         if (canonical != null) {
             return canonical.skill(name, workingDir);
         }
-        final var file = find(configuration, name, workingDir);
-        return file == null ? loadExternal(workingDir, name, null) : Files.readString(file);
+        return load(configuration, workingDir, name, null);
     }
 
     public String skillResource(
@@ -299,12 +217,17 @@ public class SkillLocator {
         if (canonical != null) {
             return canonical.skillResource(name, resource, workdir);
         }
-        return find(configuration, name, workdir) == null ? loadExternal(workdir, name, resource) : null;
+        return find(configuration, name, workdir) == null ? load(configuration, workdir, name, resource) : null;
     }
 
-    private String loadExternal(final Path projectDir, final String name, final String resource) throws IOException {
+    private String load(
+            final CodingAgentConfiguration configuration,
+            final Path projectDir,
+            final String name,
+            final String resource)
+            throws IOException {
         for (final var loader : loaders) {
-            final var content = loader.load(projectDir, name, resource);
+            final var content = loader.load(configuration, projectDir, name, resource);
             if (content != null) {
                 return content;
             }
@@ -317,13 +240,13 @@ public class SkillLocator {
             final Path projectDir,
             final CanonicalKnowledgeAccess.Selection selection)
             throws IOException {
-        final var skills = new ArrayList<>(availableSkills(configuration, projectDir, selection));
         if (selection.canonicalRequired() || CanonicalKnowledgeAccess.resolve(configuration) != null) {
-            return skills;
+            return availableSkills(configuration, projectDir, selection);
         }
-        final var names = new HashSet<>(skillNames(configuration, projectDir));
+        final var skills = new ArrayList<SkillDescriptor>();
+        final var names = new HashSet<String>();
         for (final var loader : loaders) {
-            for (final var skill : loader.catalog(projectDir)) {
+            for (final var skill : loader.catalog(configuration, projectDir)) {
                 if (names.add(skill.name())) {
                     skills.add(skill);
                 }

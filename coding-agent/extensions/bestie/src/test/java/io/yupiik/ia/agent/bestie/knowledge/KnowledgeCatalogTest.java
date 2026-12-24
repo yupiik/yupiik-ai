@@ -25,6 +25,7 @@ import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
 import io.yupiik.ia.agent.core.memory.MemoryStore;
+import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import java.lang.reflect.ParameterizedType;
@@ -45,7 +46,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class KnowledgeCatalogTest {
-    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+    private static final SkillLocator LOCATOR =
+            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
 
     @TempDir
     Path temporary;

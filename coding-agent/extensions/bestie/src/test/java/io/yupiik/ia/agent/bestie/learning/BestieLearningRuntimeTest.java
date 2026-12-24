@@ -66,6 +66,7 @@ import io.yupiik.ia.agent.core.memory.MemoryStore;
 import io.yupiik.ia.agent.core.security.PersistentContentSecrets;
 import io.yupiik.ia.agent.core.security.SecretRegistry;
 import io.yupiik.ia.agent.core.session.SessionEntry;
+import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import java.io.IOException;
@@ -103,7 +104,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BestieLearningRuntimeTest {
-    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+    private static final SkillLocator LOCATOR =
+            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
     private final TestStandardStreams streams = new TestStandardStreams();
 
     @TempDir

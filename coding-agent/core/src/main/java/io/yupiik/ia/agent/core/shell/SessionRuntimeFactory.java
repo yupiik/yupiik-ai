@@ -19,7 +19,6 @@ import static java.util.stream.Collectors.toSet;
 
 import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
-import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.agent.AgentEvent;
 import io.yupiik.ia.agent.core.agent.AgentLoop;
@@ -98,8 +97,7 @@ import java.util.concurrent.ExecutorService;
  */
 @ApplicationScoped
 public class SessionRuntimeFactory {
-    @Injection
-    SkillLocator skillLocator;
+    private final SkillLocator skillLocator;
 
     private final SubagentDeliveryBus deliveryBus;
     private final ChatClient chatClient;
@@ -128,6 +126,7 @@ public class SessionRuntimeFactory {
     private final NotificationService notificationService;
 
     public SessionRuntimeFactory(
+            final SkillLocator skillLocator,
             final SubagentDeliveryBus deliveryBus,
             final ChatClient chatClient,
             final ToolRegistry toolRegistry,
@@ -153,6 +152,7 @@ public class SessionRuntimeFactory {
             final QuotaSnapshotStore quotaStore,
             final SecretRedactor secretRedactor,
             final NotificationService notificationService) {
+        this.skillLocator = skillLocator;
         this.deliveryBus = Objects.requireNonNull(deliveryBus, "deliveryBus");
         this.chatClient = chatClient;
         this.toolRegistry = toolRegistry;
@@ -590,6 +590,7 @@ public class SessionRuntimeFactory {
         }
         final var prompt =
                 new SystemPromptBuilder(
+                        skillLocator,
                         configuration,
                         memoryStore,
                         null,
@@ -799,6 +800,7 @@ public class SessionRuntimeFactory {
             final var systemPromptBuilder = wiring != null
                     ? wiring.prompt()
                     : new SystemPromptBuilder(
+                            skillLocator,
                             configuration,
                             memoryStore,
                             todos,
@@ -810,7 +812,6 @@ public class SessionRuntimeFactory {
                             secretRedactor,
                             workdir,
                             knowledgeSelection);
-            systemPromptBuilder.attachSkillLocator(skillLocator);
             systemPromptBuilder.attachSession(sessionId);
             final var executions = wiring == null
                     ? toolExecutionService
@@ -1051,6 +1052,7 @@ public class SessionRuntimeFactory {
             final List<Path> additionalDirectories,
             final SessionMetadata.Instructions instructions) {
         final var builder = new SystemPromptBuilder(
+                skillLocator,
                 configuration,
                 memoryStore,
                 null,
@@ -1095,6 +1097,7 @@ public class SessionRuntimeFactory {
 
     /** For subclasses wiring a fake session (tests). */
     protected SessionRuntimeFactory() {
+        this.skillLocator = null;
         this.deliveryBus = null;
         this.chatClient = null;
         this.toolRegistry = null;

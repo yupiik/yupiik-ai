@@ -25,6 +25,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -48,17 +49,14 @@ public class MavenResolver {
         this.cipherer = null;
     }
 
-    /** For standalone callers; the client must disable redirects and remains caller-owned. */
+    /** For standalone callers; the client remains caller-owned. */
     public MavenResolver(final MavenConfiguration configuration, final HttpClient client) {
-        this(configuration, () -> client, new MavenCipherer());
+        this(configuration, client, new MavenCipherer());
     }
 
     public MavenResolver(
-            final MavenConfiguration configuration, final MavenTransport transport, final MavenCipherer cipherer) {
-        this.client = Objects.requireNonNull(transport.client(), "client");
-        if (client.followRedirects() != HttpClient.Redirect.NEVER) {
-            throw new IllegalArgumentException("Maven transport must not follow redirects");
-        }
+            final MavenConfiguration configuration, final HttpClient client, final MavenCipherer cipherer) {
+        this.client = Objects.requireNonNull(client, "client");
         this.cipherer = Objects.requireNonNull(cipherer, "cipherer");
         final var local = Objects.requireNonNull(configuration.localRepository(), "localRepository");
         if (local.isBlank()) {
@@ -179,15 +177,16 @@ public class MavenResolver {
         return prefixes.stream()
                 .map(raw -> {
                     final var prefix = raw.endsWith("/") ? raw.substring(0, raw.length() - 1) : raw;
+                    final var segments = new ArrayList<String>();
                     for (final var segment : prefix.split("/", -1)) {
-                        if (segment.isBlank()
-                                || segment.equals(".")
-                                || segment.equals("..")
-                                || segment.contains("\\")) {
+                        if (segment.isBlank() || segment.equals("..") || segment.contains("\\")) {
                             throw new IllegalArgumentException("Expected relative Maven repository path prefix");
                         }
+                        if (!segment.equals(".")) {
+                            segments.add(segment);
+                        }
                     }
-                    return prefix;
+                    return String.join("/", segments);
                 })
                 .toList();
     }
@@ -200,7 +199,7 @@ public class MavenResolver {
         }
 
         private static boolean matches(final String path, final String prefix) {
-            return path.equals(prefix) || path.startsWith(prefix + '/');
+            return prefix.isEmpty() || path.equals(prefix) || path.startsWith(prefix + '/');
         }
     }
 }

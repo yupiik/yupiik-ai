@@ -27,6 +27,9 @@ import io.yupiik.ia.agent.core.sandbox.Sandbox;
 import io.yupiik.ia.agent.core.sandbox.TaskSandboxPolicy;
 import io.yupiik.ia.agent.core.session.SessionEntry;
 import io.yupiik.ia.agent.core.session.SessionEvidence;
+import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
+import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.ToolContext;
 import io.yupiik.ia.agent.core.tools.ToolExecutionService;
 import io.yupiik.ia.agent.core.tools.ToolRegistry;
@@ -183,6 +186,7 @@ class SubagentExecutionTest {
         };
         try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             runner.set(new SubagentRunner(
+                    new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                     new SubagentDeliveryBus() {
                         @Override
                         public void open(final String session) {

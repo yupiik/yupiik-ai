@@ -110,12 +110,33 @@ class MavenResolverTest {
     }
 
     @Test
-    void rejectsClientsThatFollowRedirects() {
-        final var configuration = new MavenConfiguration(repository.toString(), List.of());
+    void followsRedirectsWhenEnabledOnTheSuppliedClient() throws Exception {
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         try (final var client = HttpClient.newBuilder()
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build()) {
-            assertThrows(IllegalArgumentException.class, () -> new MavenResolver(configuration, client));
+            server.createContext("/" + ARTIFACT, exchange -> {
+                try (exchange) {
+                    exchange.getResponseHeaders().set("Location", "/release.jar");
+                    exchange.sendResponseHeaders(302, -1);
+                }
+            });
+            server.createContext("/release.jar", exchange -> {
+                try (exchange) {
+                    final var bytes = "artifact".getBytes(UTF_8);
+                    exchange.sendResponseHeaders(200, bytes.length);
+                    exchange.getResponseBody().write(bytes);
+                }
+            });
+            server.start();
+            final var configuration = new MavenConfiguration(
+                    repository.toString(),
+                    List.of(new Repository(
+                            null, "http://127.0.0.1:" + server.getAddress().getPort())));
+            final var resolver = new MavenResolver(configuration, client);
+            assertEquals("artifact", Files.readString(resolver.resolve(GAV)));
+        } finally {
+            server.stop(0);
         }
     }
 
@@ -177,9 +198,9 @@ class MavenResolverTest {
                                             base + "/exclude",
                                             null,
                                             List.of("org/example"),
-                                            List.of("org/example/demo/"),
+                                            List.of("./org/example/demo/"),
                                             false),
-                                    new Repository(null, base + "/first", null, List.of("org/example/"), null, false),
+                                    new Repository(null, base + "/first", null, List.of("org/./example/"), null, false),
                                     new Repository(null, base + "/second/"))),
                     client);
             assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));

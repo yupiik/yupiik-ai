@@ -18,9 +18,7 @@ package io.yupiik.ia.agent.core.tools.builtin;
 import static io.yupiik.ia.agent.core.tools.ToolArgs.arg;
 
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
-import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
-import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.EmbeddedTool;
 import io.yupiik.ia.agent.core.tools.Schemas;
@@ -30,17 +28,16 @@ import io.yupiik.ia.agent.core.tools.ToolResult;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 
 @ApplicationScoped
 public class SkillTool implements EmbeddedTool {
-    @Injection
-    SkillLocator skillLocator = new SkillLocator(new FrontmatterParser(), List.of());
+    private final SkillLocator skillLocator;
 
     private final CodingAgentConfiguration configuration;
 
-    public SkillTool(final CodingAgentConfiguration configuration) {
+    public SkillTool(final SkillLocator skillLocator, final CodingAgentConfiguration configuration) {
+        this.skillLocator = skillLocator;
         this.configuration = configuration;
     }
 
@@ -94,7 +91,8 @@ public class SkillTool implements EmbeddedTool {
         }
         final var workingDir = context.projectDir();
         try {
-            final var resource = arg(args, "resource");
+            final var requestedResource = arg(args, "resource");
+            final var resource = requestedResource == null || requestedResource.isBlank() ? null : requestedResource;
             final var selection = context.knowledgeSelection();
             final var body = resource == null
                     ? skillLocator.skill(configuration, name, workingDir, selection)

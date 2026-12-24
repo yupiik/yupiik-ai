@@ -48,7 +48,9 @@ public class SkillsSyncCommand implements Runnable {
     @Override
     public void run() {
         try {
-            stdout.stream().println("Resolved SkillsJar entries: " + jars.sync(configuration.resolveWorkingDir()));
+            stdout.stream()
+                    .println("Resolved SkillsJar entries: "
+                            + jars.sync(configuration, configuration.resolveWorkingDir()));
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("SkillsJar sync interrupted", e);

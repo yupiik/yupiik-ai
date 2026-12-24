@@ -38,6 +38,7 @@ import io.yupiik.ia.agent.core.runtime.Cancellations;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
 import io.yupiik.ia.agent.core.session.InMemorySessionStore;
 import io.yupiik.ia.agent.core.shell.SessionRuntimeFactory;
+import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.EmbeddedTool;
@@ -78,7 +79,8 @@ import org.junit.jupiter.api.io.TempDir;
 @ExtendWith(TestJsonMapper.class)
 @Timeout(30)
 class CanonicalAuthorityTest {
-    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+    private static final SkillLocator LOCATOR =
+            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
     private static final Emitter NOOP = new Emitter() {
         @Override
         public <T> void emit(final T event) {}
@@ -113,6 +115,7 @@ class CanonicalAuthorityTest {
             final var pin = Selection.canonicalRequired(new Pinned("runtime", true));
             try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 final var factory = new SessionRuntimeFactory(
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                         new SubagentDeliveryBus(),
                         new ChatClient() {},
                         tools,
@@ -188,7 +191,10 @@ class CanonicalAuthorityTest {
                         throw new IllegalStateException(e);
                     }
                     assertSame(pin, context.knowledgeSelection());
-                    final var skill = new SkillTool(configuration).execute(Map.of("name", "alpha"), context);
+                    final var skill = new SkillTool(
+                                    new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
+                                    configuration)
+                            .execute(Map.of("name", "alpha"), context);
                     assertEquals("alpha-body", skill.output());
                     final var write = new MemoryWriteTool(store, null).execute(Map.of("fact", "directive"), context);
                     assertEquals("alpha-written", write.output());
@@ -317,6 +323,7 @@ class CanonicalAuthorityTest {
             final var registry = new SubagentRegistry(configuration, null);
             final var state = registry.start("parent", "denied child").orElseThrow();
             final var runner = new SubagentRunner(
+                    new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                     new SubagentDeliveryBus(),
                     List.of(),
                     null,
@@ -373,6 +380,7 @@ class CanonicalAuthorityTest {
             };
             try (final var executor = Executors.newVirtualThreadPerTaskExecutor()) {
                 final var factory = new SessionRuntimeFactory(
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                         new SubagentDeliveryBus(),
                         client,
                         tools,
@@ -461,6 +469,7 @@ class CanonicalAuthorityTest {
                     public void ensureReadyAsync(final Path workdir) {}
                 };
                 final var factory = new SessionRuntimeFactory(
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                         new SubagentDeliveryBus(),
                         client,
                         tools,
@@ -619,6 +628,7 @@ class CanonicalAuthorityTest {
                     })) {
                 assertNotNull(registration);
                 final var runner = new SubagentRunner(
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                         new SubagentDeliveryBus(),
                         List.of(),
                         client,
@@ -672,6 +682,7 @@ class CanonicalAuthorityTest {
         private SystemPromptBuilder prompt(
                 final CodingAgentConfiguration configuration, final MemoryStore store, final Selection selection) {
             return new SystemPromptBuilder(
+                    new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
                     configuration,
                     store,
                     null,

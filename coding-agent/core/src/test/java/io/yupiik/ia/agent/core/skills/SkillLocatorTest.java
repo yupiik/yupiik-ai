@@ -36,7 +36,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class SkillLocatorTest {
-    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+    private static final SkillLocator LOCATOR =
+            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
 
     @Test
     void parsesBomCrLfAndQuotedFrontmatterWithoutReformattingTheBody() {
@@ -84,11 +85,8 @@ class SkillLocatorTest {
         @Test
         void combinesLoadersInOrder(final @Fusion CodingAgentConfiguration configuration) throws IOException {
             final var root = temp.resolve("loader-project");
-            final var locator = new SkillLocator(
-                    new FrontmatterParser(),
-                    List.of(
-                            loader(Map.of("duplicate", "first")),
-                            loader(Map.of("duplicate", "second", "extra", "other"))));
+            final var locator = new SkillLocator(List.of(
+                    loader(Map.of("duplicate", "first")), loader(Map.of("duplicate", "second", "extra", "other"))));
             final var selection = CanonicalKnowledgeAccess.Selection.legacy();
             assertEquals(
                     List.of("duplicate", "extra"),
@@ -236,14 +234,19 @@ class SkillLocatorTest {
     private static SkillLoader loader(final Map<String, String> skills) {
         return new SkillLoader() {
             @Override
-            public List<SkillLocator.SkillDescriptor> catalog(final Path projectDir) {
+            public List<SkillLocator.SkillDescriptor> catalog(
+                    final CodingAgentConfiguration configuration, final Path projectDir) {
                 return skills.entrySet().stream()
                         .map(entry -> new SkillLocator.SkillDescriptor(entry.getKey(), entry.getValue()))
                         .toList();
             }
 
             @Override
-            public String load(final Path projectDir, final String name, final String resource) {
+            public String load(
+                    final CodingAgentConfiguration configuration,
+                    final Path projectDir,
+                    final String name,
+                    final String resource) {
                 return skills.get(name);
             }
         };
