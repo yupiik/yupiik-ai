@@ -1,7 +1,7 @@
 = SkillsJars
 
 YCA can load published SkillsJars without unpacking them or adding them to the application classpath.
-Declare skill names and exact release coordinates in the project's `.yca/skills-jars.json`:
+Declare skill names and exact release coordinates in the project's `.yca/skills.jar.json`:
 
 [source,json]
 ----
@@ -22,6 +22,7 @@ Use `yca skills sync` to validate the declarations, diagnose resolution failures
 Session discovery lists declared aliases without fetching artifacts; cached archives also provide their skill descriptions.
 Set `yca.skillsjar.enabled=false` to turn off SkillsJars without disabling filesystem skills.
 The manifest is relative to the session project directory (the working directory captured when the session starts), not a shell tool call override.
+To share the manifest while keeping `.yca/` ignored, check that it contains no secrets and force-add only that file with `git add -f -- .yca/skills.jar.json`.
 Use the declared `name` in `AGENTS.md`; `skill` accepts an optional `resource` path relative to the selected `SKILL.md`.
 Project and user filesystem skills take precedence over a bundle alias of the same name.
 Exclusive roots and Bestie canonical sessions do not use project declarations.

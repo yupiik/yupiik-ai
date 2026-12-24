@@ -22,7 +22,16 @@ import java.net.URISyntaxException;
 public final class MavenCoordinate {
     private MavenCoordinate() {}
 
+    public static void validate(final String gav) {
+        validatedParts(gav);
+    }
+
     public static String artifactPath(final String gav) {
+        final var parts = validatedParts(gav);
+        return parts[0].replace('.', '/') + '/' + parts[1] + '/' + parts[2] + '/' + parts[1] + '-' + parts[2] + ".jar";
+    }
+
+    private static String[] validatedParts(final String gav) {
         final var parts = gav == null ? new String[0] : gav.split(":", -1);
         if (parts.length != 3
                 || !safe(parts[0])
@@ -41,7 +50,7 @@ public final class MavenCoordinate {
             throw new IllegalArgumentException(
                     "Expected exact Maven groupId:artifactId:version with safe path components");
         }
-        return parts[0].replace('.', '/') + '/' + parts[1] + '/' + parts[2] + '/' + parts[1] + '-' + parts[2] + ".jar";
+        return parts;
     }
 
     public static URI resolve(final URI repository, final String artifactPath) {

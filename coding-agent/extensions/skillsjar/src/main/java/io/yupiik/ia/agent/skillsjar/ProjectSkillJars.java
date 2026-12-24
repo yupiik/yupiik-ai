@@ -16,13 +16,15 @@
 package io.yupiik.ia.agent.skillsjar;
 
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
+import io.yupiik.fusion.framework.build.api.json.JsonModel;
+import io.yupiik.fusion.json.JsonException;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.skills.SkillLoader;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
+import io.yupiik.ia.agent.maven.MavenCoordinate;
 import io.yupiik.ia.agent.maven.MavenResolver;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,7 +37,7 @@ import java.util.regex.Pattern;
 @DefaultScoped
 public class ProjectSkillJars implements SkillLoader {
     private static final int MAX_MANIFEST = 64 * 1024;
-    private static final Pattern NAME_PATTERN = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
+    private static final Pattern SKILL_ALIAS_PATTERN = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
     private final JsonMapper mapper;
     private final MavenResolver resolver;
     private final SkillJar archive;
@@ -108,7 +110,7 @@ public class ProjectSkillJars implements SkillLoader {
                         && agentConfiguration.skills().exclusiveRoots())) {
             return Map.of();
         }
-        final var manifest = workdir.resolve(".yca/skills-jars.json");
+        final var manifest = workdir.resolve(".yca/skills.jar.json");
         if (Files.notExists(manifest)) {
             return Map.of();
         }
@@ -117,39 +119,44 @@ public class ProjectSkillJars implements SkillLoader {
             if (bytes.length > MAX_MANIFEST) {
                 throw new IOException("SkillsJars manifest exceeds " + MAX_MANIFEST + " bytes: " + manifest);
             }
-            final var root = mapper.fromString(Object.class, new String(bytes, StandardCharsets.UTF_8));
-            if (!(root instanceof Map<?, ?> fields)
-                    || !(fields.get("skills") instanceof List<?> skills)
-                    || skills.size() > 128) {
+            final var root = mapper.fromBytes(Manifest.class, bytes);
+            if (root == null || root.skills() == null || root.skills().size() > 128) {
                 throw new IOException("Expected a skills array with at most 128 entries: " + manifest);
             }
             final var entries = new LinkedHashMap<String, Entry>();
-            for (final var skill : skills) {
-                if (!(skill instanceof Map<?, ?> row)
-                        || !(row.get("name") instanceof String name)
-                        || name.length() > 64
-                        || !NAME_PATTERN.matcher(name).matches()
-                        || !(row.get("gav") instanceof String gav)
-                        || gav.isBlank()) {
-                    throw new IOException("Expected name and gav for every skill: " + manifest);
+            for (final var skill : root.skills()) {
+                if (skill == null
+                        || skill.name() == null
+                        || skill.name().length() > 64
+                        || !SKILL_ALIAS_PATTERN.matcher(skill.name()).matches()) {
+                    throw new IOException("Expected a valid skill name: " + manifest);
                 }
-                final String entry;
-                if (!row.containsKey("entry")) {
-                    entry = "META-INF/skills/" + name + "/SKILL.md";
-                } else if (row.get("entry") instanceof String override && !override.isBlank()) {
-                    entry = override;
-                } else {
+                final var name = skill.name();
+                try {
+                    MavenCoordinate.validate(skill.gav());
+                } catch (final IllegalArgumentException e) {
+                    throw new IOException("Expected an exact release GAV for skill '" + name + "': " + manifest, e);
+                }
+                final var override = skill.entry();
+                if (override != null && override.isBlank()) {
                     throw new IOException("Expected a nonblank entry override for skill '" + name + "': " + manifest);
                 }
-                if (entries.putIfAbsent(name, new Entry(gav, entry)) != null) {
+                final var entry = override == null ? "META-INF/skills/" + name + "/SKILL.md" : override;
+                if (entries.putIfAbsent(name, new Entry(skill.gav(), entry)) != null) {
                     throw new IOException("Duplicate SkillsJar name '" + name + "': " + manifest);
                 }
             }
             return entries;
-        } catch (final IllegalArgumentException e) {
+        } catch (final JsonException | IllegalArgumentException e) {
             throw new IOException("Invalid SkillsJars manifest: " + manifest, e);
         }
     }
+
+    @JsonModel
+    record Manifest(List<SkillDeclaration> skills) {}
+
+    @JsonModel
+    record SkillDeclaration(String name, String gav, String entry) {}
 
     private record Entry(String gav, String entry) {}
 }

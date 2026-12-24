@@ -23,7 +23,7 @@ import io.yupiik.fusion.framework.api.ConfiguringContainer;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.framework.api.main.ArgsConfigSource;
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
-import io.yupiik.fusion.json.internal.JsonMapperImpl;
+import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.maven.MavenConfiguration;
@@ -34,7 +34,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
@@ -59,7 +58,7 @@ class ProjectSkillJarsTest {
                 jar.closeEntry();
             }
         }
-        final var manifest = project.resolve(".yca/skills-jars.json");
+        final var manifest = project.resolve(".yca/skills.jar.json");
         Files.createDirectories(manifest.getParent());
         Files.writeString(manifest, """
                 {"skills":[
@@ -68,17 +67,17 @@ class ProjectSkillJarsTest {
                 ]}
                 """);
         final var settings = new SkillsJarConfiguration(SkillsJarConfiguration.DEFAULT_MAX_ENTRY_BYTES);
-        try (final var mapper = new JsonMapperImpl(List.of(), ignored -> Optional.empty());
-                final var http = HttpClient.newHttpClient();
+        try (final var http = HttpClient.newHttpClient();
                 final var container = ConfiguringContainer.of()
                         .register(new ProvidedInstanceBean<>(
                                 DefaultScoped.class,
                                 ArgsConfigSource.class,
                                 () -> new ArgsConfigSource(List.of("--yca.storageHome", project.toString()))))
                         .start();
-                final var configuration = container.lookup(CodingAgentConfiguration.class)) {
+                final var configuration = container.lookup(CodingAgentConfiguration.class);
+                final var mapper = container.lookup(JsonMapper.class)) {
             final var loader = new ProjectSkillJars(
-                    mapper,
+                    mapper.instance(),
                     new MavenResolver(new MavenConfiguration(repository.toString(), List.of()), http),
                     new SkillJar(settings, new FrontmatterParser()),
                     settings);
@@ -86,10 +85,22 @@ class ProjectSkillJarsTest {
             assertEquals("Custom instructions", loader.load(configuration.instance(), project, "other", null));
             assertEquals(2, loader.sync(configuration.instance(), project));
 
-            Files.writeString(manifest, """
+            for (final var invalid : List.of("""
                     {"skills":[{"name":"review","gav":"example:skills:1","entry":""}]}
-                    """);
-            assertThrows(IOException.class, () -> loader.sync(configuration.instance(), project));
+                    """, """
+                    {"skills":[{"name":"review","gav":"example:skills"}]}
+                    """, """
+                    {"skills":[{"name":"review","gav":"example:skills:1-SNAPSHOT"}]}
+                    """, """
+                    {"skills":[{"name":"review","gav":"example:skills:[1,2)"}]}
+                    """, """
+                    {"skills":[{"name":"bad alias","gav":"example:skills:1"}]}
+                    """, """
+                    {"skills":[{"name":"review","gav":123}]}
+                    """)) {
+                Files.writeString(manifest, invalid);
+                assertThrows(IOException.class, () -> loader.catalog(configuration.instance(), project), invalid);
+            }
         }
     }
 }
