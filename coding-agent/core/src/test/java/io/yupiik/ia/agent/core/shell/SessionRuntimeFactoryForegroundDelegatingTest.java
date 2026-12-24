@@ -405,16 +405,6 @@ class SessionRuntimeFactoryForegroundDelegatingTest {
             public String write(final boolean global, final String fact, final Path workdir) {
                 return "denied";
             }
-
-            @Override
-            public List<CanonicalKnowledgeAccess.Skill> skills(final Path workdir) {
-                return List.of();
-            }
-
-            @Override
-            public String skill(final String id, final Path workdir) {
-                return "";
-            }
         });
     }
 

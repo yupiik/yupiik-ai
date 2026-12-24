@@ -25,6 +25,7 @@ import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
 import io.yupiik.ia.agent.core.memory.MemoryStore;
+import io.yupiik.ia.agent.core.skills.CanonicalSkillRequest;
 import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
@@ -46,14 +47,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class KnowledgeCatalogTest {
-    private static final SkillLocator LOCATOR =
-            new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser())));
-
     @TempDir
     Path temporary;
 
     private RuntimeContainer container;
     private Instance<JsonMapper> mapper;
+    private Instance<SkillLocator> locator;
     private BestieJournal journal;
     private KnowledgeCatalog catalog;
     private final String claim = "Use a separate scratch directory for each independent attempt.";
@@ -75,22 +74,31 @@ class KnowledgeCatalogTest {
                                 || bean.type() == JsonMapper.class
                                 || bean.type() == Configuration.class
                                 || bean.type() == Emitter.class
+                                || bean.type() == BestieSkillRequests.class
+                                || bean.type() == SkillLocator.class
+                                || bean.type() == DefaultSkillLoader.class
+                                || bean.type() == FrontmatterParser.class
                                 || bean instanceof ProvidedInstanceBean<?>;
                     }
 
                     @Override
                     public BiPredicate<RuntimeContainer, FusionListener<?>> listenerFilter() {
-                        return (runtime, listener) -> false;
+                        return (runtime, listener) -> listener.eventType() == CanonicalSkillRequest.Catalog.class
+                                || listener.eventType() == CanonicalSkillRequest.Load.class;
                     }
                 })
                 .start();
         mapper = container.lookup(JsonMapper.class);
+        locator = container.lookup(SkillLocator.class);
         journal = new BestieJournal(temporary.toRealPath().resolve("journal"));
         catalog = new KnowledgeCatalog(journal, mapper.instance());
     }
 
     @AfterEach
     void close() {
+        if (locator != null) {
+            locator.close();
+        }
         if (mapper != null) {
             mapper.close();
         }
@@ -221,6 +229,9 @@ class KnowledgeCatalogTest {
             final var beta = adapter.bind(secondPin, temporary.resolve("beta"), "beta-session", "2", policy, null);
             final var alphaSelection = CanonicalKnowledgeAccess.Selection.canonicalRequired(alpha);
             final var betaSelection = CanonicalKnowledgeAccess.Selection.canonicalRequired(beta);
+            assertEquals(List.of(firstSkill), locator.instance().skillNames(configuration, temporary, alphaSelection));
+            assertEquals(
+                    List.of(secondSkill), locator.instance().skillNames(configuration, beta.workdir(), betaSelection));
             final var store = new MemoryStore(configuration);
             assertThrows(IllegalArgumentException.class, () -> CanonicalKnowledgeAccess.resolve(configuration));
             assertThrows(
@@ -232,11 +243,11 @@ class KnowledgeCatalogTest {
                                 rendezvous(barrier);
                                 assertTrue(store.readProject(temporary, alphaSelection)
                                         .contains("Prefer alpha tests."));
-                                assertTrue(assertDoesNotThrow(() ->
-                                                LOCATOR.skill(configuration, firstSkill, temporary, alphaSelection))
+                                assertTrue(assertDoesNotThrow(() -> locator.instance()
+                                                .skill(configuration, firstSkill, temporary, alphaSelection))
                                         .contains("alpha tests"));
-                                assertNull(assertDoesNotThrow(
-                                        () -> LOCATOR.skill(configuration, secondSkill, temporary, alphaSelection)));
+                                assertNull(assertDoesNotThrow(() -> locator.instance()
+                                        .skill(configuration, secondSkill, temporary, alphaSelection)));
                                 for (var i = 0; i < 16; i++) {
                                     assertTrue(
                                             alpha.memory(false, alpha.workdir()).contains("Prefer alpha tests."));
@@ -268,11 +279,11 @@ class KnowledgeCatalogTest {
                         rendezvous(barrier);
                         assertTrue(
                                 store.readProject(beta.workdir(), betaSelection).contains("Prefer beta tests."));
-                        assertTrue(assertDoesNotThrow(
-                                        () -> LOCATOR.skill(configuration, secondSkill, beta.workdir(), betaSelection))
+                        assertTrue(assertDoesNotThrow(() -> locator.instance()
+                                        .skill(configuration, secondSkill, beta.workdir(), betaSelection))
                                 .contains("beta tests"));
-                        assertNull(assertDoesNotThrow(
-                                () -> LOCATOR.skill(configuration, firstSkill, beta.workdir(), betaSelection)));
+                        assertNull(assertDoesNotThrow(() ->
+                                locator.instance().skill(configuration, firstSkill, beta.workdir(), betaSelection)));
                         for (var i = 0; i < 16; i++) {
                             assertTrue(beta.memory(false, beta.workdir()).contains("Prefer beta tests."));
                             assertFalse(beta.memory(false, beta.workdir()).contains("alpha"));
@@ -516,7 +527,9 @@ class KnowledgeCatalogTest {
             assertThrows(IllegalArgumentException.class, store::readGlobal);
             assertThrows(IllegalArgumentException.class, () -> store.readProject(temporary));
             assertThrows(IllegalArgumentException.class, () -> store.canonicalWrite(false, "bypass", temporary));
-            assertThrows(IllegalArgumentException.class, () -> LOCATOR.skillDirectories(configuration, temporary));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> locator.instance().skillDirectories(configuration, temporary));
             assertThrows(IllegalArgumentException.class, adapter::exposure);
             assertThrows(IllegalArgumentException.class, () -> adapter.producingPolicy(policy));
             assertThrows(NullPointerException.class, () -> adapter.bind(null, temporary, "s", "t", policy, null));

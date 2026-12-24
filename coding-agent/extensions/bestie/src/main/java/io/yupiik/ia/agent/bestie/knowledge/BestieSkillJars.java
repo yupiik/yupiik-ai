@@ -7,7 +7,6 @@
 package io.yupiik.ia.agent.bestie.knowledge;
 
 import io.yupiik.ia.agent.bestie.configuration.BestieKnowledgeConfiguration.SkillJarRegistration;
-import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
 import io.yupiik.ia.agent.maven.MavenResolver;
 import io.yupiik.ia.agent.skillsjar.SkillJar;
 import java.io.IOException;
@@ -41,12 +40,12 @@ final class BestieSkillJars {
         return !registrations.isEmpty();
     }
 
-    List<CanonicalKnowledgeAccess.Skill> skills() {
-        final var skills = new ArrayList<CanonicalKnowledgeAccess.Skill>();
+    List<BestieSkillAccess.Skill> skills() {
+        final var skills = new ArrayList<BestieSkillAccess.Skill>();
         registrations.forEach((id, registration) -> {
             final var skill = read(registration, archive::read);
             if (skill != null) {
-                skills.add(new CanonicalKnowledgeAccess.Skill(id, skill.description()));
+                skills.add(new BestieSkillAccess.Skill(id, skill.description()));
             }
         });
         return skills;

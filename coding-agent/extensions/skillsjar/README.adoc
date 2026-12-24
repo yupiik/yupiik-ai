@@ -1,7 +1,7 @@
 = SkillsJars
 
 YCA can load published SkillsJars without unpacking them or adding them to the application classpath.
-Declare exact release coordinates and exact, case-sensitive `SKILL.md` paths in the project's `.yca/skills-jars.json`:
+Declare skill names and exact release coordinates in the project's `.yca/skills-jars.json`:
 
 [source,json]
 ----
@@ -9,13 +9,14 @@ Declare exact release coordinates and exact, case-sensitive `SKILL.md` paths in 
   "skills": [
     {
       "name": "review-checklist",
-      "gav": "com.example:team-skills:1.2.0",
-      "entry": "META-INF/skills/review-checklist/SKILL.md"
+      "gav": "com.example:team-skills:1.2.0"
     }
   ]
 }
 ----
 
+By default, YCA reads `META-INF/skills/<name>/SKILL.md` inside the JAR.
+For a different layout or alias, specify the exact, case-sensitive path as `entry`.
 YCA resolves a declared skill on first use: it checks the local Maven cache first, then tries matching configured repositories.
 Use `yca skills sync` to validate the declarations, diagnose resolution failures, or warm the cache ahead of time.
 Session discovery lists declared aliases without fetching artifacts; cached archives also provide their skill descriptions.

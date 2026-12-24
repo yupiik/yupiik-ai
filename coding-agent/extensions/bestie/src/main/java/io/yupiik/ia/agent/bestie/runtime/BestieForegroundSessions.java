@@ -10,6 +10,7 @@ import static io.yupiik.ia.agent.bestie.knowledge.KnowledgeRecords.require;
 
 import io.yupiik.ia.agent.bestie.knowledge.BestieKnowledgeAdapter;
 import io.yupiik.ia.agent.bestie.knowledge.BestieKnowledgeService;
+import io.yupiik.ia.agent.bestie.knowledge.BestieSkillAccess;
 import io.yupiik.ia.agent.bestie.knowledge.KnowledgePolicy;
 import io.yupiik.ia.agent.bestie.knowledge.KnowledgeRecords;
 import io.yupiik.ia.agent.bestie.learning.LearningSources;
@@ -583,10 +584,7 @@ public final class BestieForegroundSessions {
 
         /** Adds foreground eligibility/lifetime fencing without owning another backend. */
         private final class ForegroundAccess
-                implements CanonicalKnowledgeAccess.Access,
-                        ServiceAdmissionGate.Bound,
-                        SessionEvidence,
-                        SessionInvocationEvidence {
+                implements BestieSkillAccess, ServiceAdmissionGate.Bound, SessionEvidence, SessionInvocationEvidence {
             private final BestieKnowledgeAdapter.BoundAccess access;
             private final Selection selection;
             private final AtomicBoolean valid;
@@ -743,7 +741,7 @@ public final class BestieForegroundSessions {
             }
 
             @Override
-            public List<CanonicalKnowledgeAccess.Skill> skills(final Path workdir) {
+            public List<BestieSkillAccess.Skill> skills(final Path workdir) {
                 checkActive();
                 return access.skills(workdir);
             }

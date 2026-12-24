@@ -154,7 +154,7 @@ public final class BestieKnowledgeAdapter implements AutoCloseable {
             BestieSkillJars jars) {}
 
     /** Immutable retained authority; operations use this selection, never ambient scoped state. */
-    public final class BoundAccess implements CanonicalKnowledgeAccess.Access {
+    public final class BoundAccess implements BestieSkillAccess {
         private final Scope selected;
 
         private BoundAccess(final Scope selected) {
@@ -338,11 +338,10 @@ public final class BestieKnowledgeAdapter implements AutoCloseable {
         }
 
         @Override
-        public List<CanonicalKnowledgeAccess.Skill> skills(final Path workdir) {
+        public List<BestieSkillAccess.Skill> skills(final Path workdir) {
             final var skills = new ArrayList<>(documents(workdir).stream()
                     .filter(d -> d.kind() == BestieKnowledgeService.Kind.SKILL)
-                    .map(d -> new CanonicalKnowledgeAccess.Skill(
-                            d.id(), "[" + d.qualification() + "] " + d.applicability()))
+                    .map(d -> new BestieSkillAccess.Skill(d.id(), "[" + d.qualification() + "] " + d.applicability()))
                     .toList());
             if (permitsSkillJars()) {
                 skills.addAll(selected.jars().skills());

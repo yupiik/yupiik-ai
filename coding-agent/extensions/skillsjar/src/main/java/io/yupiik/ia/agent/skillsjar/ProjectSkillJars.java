@@ -130,10 +130,16 @@ public class ProjectSkillJars implements SkillLoader {
                         || name.length() > 64
                         || !NAME_PATTERN.matcher(name).matches()
                         || !(row.get("gav") instanceof String gav)
-                        || gav.isBlank()
-                        || !(row.get("entry") instanceof String entry)
-                        || entry.isBlank()) {
-                    throw new IOException("Expected name, gav and entry for every skill: " + manifest);
+                        || gav.isBlank()) {
+                    throw new IOException("Expected name and gav for every skill: " + manifest);
+                }
+                final String entry;
+                if (!row.containsKey("entry")) {
+                    entry = "META-INF/skills/" + name + "/SKILL.md";
+                } else if (row.get("entry") instanceof String override && !override.isBlank()) {
+                    entry = override;
+                } else {
+                    throw new IOException("Expected a nonblank entry override for skill '" + name + "': " + manifest);
                 }
                 if (entries.putIfAbsent(name, new Entry(gav, entry)) != null) {
                     throw new IOException("Duplicate SkillsJar name '" + name + "': " + manifest);

@@ -15,9 +15,11 @@
  */
 package io.yupiik.ia.agent.core.skills;
 
+import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
+import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess.Access;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -34,9 +36,15 @@ import java.util.Optional;
 @ApplicationScoped
 public class SkillLocator {
     private final List<SkillLoader> loaders;
+    private final Emitter emitter;
 
     public SkillLocator(final List<SkillLoader> loaders) {
+        this(loaders, null);
+    }
+
+    public SkillLocator(final List<SkillLoader> loaders, final Emitter emitter) {
         this.loaders = loaders;
+        this.emitter = emitter;
     }
 
     public List<Path> skillDirectories(
@@ -69,8 +77,8 @@ public class SkillLocator {
             final CanonicalKnowledgeAccess.Selection selection) {
         Objects.requireNonNull(selection, "knowledgeSelection");
         return selection.canonicalRequired()
-                ? selection.access().skills(workingDir).stream()
-                        .map(CanonicalKnowledgeAccess.Skill::id)
+                ? canonicalCatalog(selection.access(), workingDir).stream()
+                        .map(SkillDescriptor::name)
                         .toList()
                 : skillNames(configuration, workingDir);
     }
@@ -86,8 +94,8 @@ public class SkillLocator {
     public List<String> skillNames(final CodingAgentConfiguration configuration, final Path workingDir) {
         final var canonical = CanonicalKnowledgeAccess.resolve(configuration);
         if (canonical != null) {
-            return canonical.skills(workingDir).stream()
-                    .map(CanonicalKnowledgeAccess.Skill::id)
+            return canonicalCatalog(canonical, workingDir).stream()
+                    .map(SkillDescriptor::name)
                     .toList();
         }
         return filesystem()
@@ -124,9 +132,7 @@ public class SkillLocator {
     public List<SkillDescriptor> availableSkills(final CodingAgentConfiguration configuration, final Path workingDir) {
         final var canonical = CanonicalKnowledgeAccess.resolve(configuration);
         if (canonical != null) {
-            return canonical.skills(workingDir).stream()
-                    .map(s -> new SkillDescriptor(s.id(), s.description()))
-                    .toList();
+            return canonicalCatalog(canonical, workingDir);
         }
         return filesystem()
                 .map(loader -> loader.catalog(configuration, workingDir))
@@ -139,19 +145,7 @@ public class SkillLocator {
      */
     /** Renders metadata only for the supplied session root; callers enforce the skills enabled setting. */
     public String availableSkillsCatalog(final CodingAgentConfiguration configuration, final Path workingDir) {
-        final var skills = availableSkills(configuration, workingDir);
-        if (skills.isEmpty()) {
-            return "";
-        }
-        final var sb = new StringBuilder("<available_skills>\n");
-        for (final var skill : skills) {
-            sb.append("<skill><name>")
-                    .append(skill.name())
-                    .append("</name><description>")
-                    .append(skill.description() == null ? "" : skill.description())
-                    .append("</description></skill>\n");
-        }
-        return sb.append("</available_skills>").toString();
+        return renderCatalog(availableSkills(configuration, workingDir));
     }
 
     public List<SkillDescriptor> availableSkills(
@@ -160,9 +154,7 @@ public class SkillLocator {
             final CanonicalKnowledgeAccess.Selection selection) {
         Objects.requireNonNull(selection, "knowledgeSelection");
         return selection.canonicalRequired()
-                ? selection.access().skills(workingDir).stream()
-                        .map(s -> new SkillDescriptor(s.id(), s.description()))
-                        .toList()
+                ? canonicalCatalog(selection.access(), workingDir)
                 : availableSkills(configuration, workingDir);
     }
 
@@ -194,13 +186,9 @@ public class SkillLocator {
             final Path workingDir,
             final CanonicalKnowledgeAccess.Selection selection)
             throws IOException {
-        Objects.requireNonNull(selection, "knowledgeSelection");
-        if (selection.canonicalRequired()) {
-            return selection.access().skill(name, workingDir);
-        }
-        final var canonical = CanonicalKnowledgeAccess.resolve(configuration);
+        final var canonical = canonical(configuration, selection);
         if (canonical != null) {
-            return canonical.skill(name, workingDir);
+            return request(new CanonicalSkillRequest.Load(canonical, workingDir, name, null));
         }
         return load(configuration, workingDir, name, null);
     }
@@ -212,12 +200,28 @@ public class SkillLocator {
             final Path workdir,
             final CanonicalKnowledgeAccess.Selection selection)
             throws IOException {
-        final var canonical =
-                selection.canonicalRequired() ? selection.access() : CanonicalKnowledgeAccess.resolve(configuration);
+        final var canonical = canonical(configuration, selection);
         if (canonical != null) {
-            return canonical.skillResource(name, resource, workdir);
+            return request(new CanonicalSkillRequest.Load(canonical, workdir, name, resource));
         }
         return find(configuration, name, workdir) == null ? load(configuration, workdir, name, resource) : null;
+    }
+
+    private Access canonical(
+            final CodingAgentConfiguration configuration, final CanonicalKnowledgeAccess.Selection selection) {
+        Objects.requireNonNull(selection, "knowledgeSelection");
+        return selection.canonicalRequired() ? selection.access() : CanonicalKnowledgeAccess.resolve(configuration);
+    }
+
+    private List<SkillDescriptor> canonicalCatalog(final Access access, final Path workdir) {
+        return request(new CanonicalSkillRequest.Catalog(access, workdir));
+    }
+
+    private <T> T request(final CanonicalSkillRequest<T> request) {
+        if (emitter != null) {
+            emitter.emit(request);
+        }
+        return request.result();
     }
 
     private String load(
@@ -240,8 +244,9 @@ public class SkillLocator {
             final Path projectDir,
             final CanonicalKnowledgeAccess.Selection selection)
             throws IOException {
-        if (selection.canonicalRequired() || CanonicalKnowledgeAccess.resolve(configuration) != null) {
-            return availableSkills(configuration, projectDir, selection);
+        final var canonical = canonical(configuration, selection);
+        if (canonical != null) {
+            return canonicalCatalog(canonical, projectDir);
         }
         final var skills = new ArrayList<SkillDescriptor>();
         final var names = new HashSet<String>();

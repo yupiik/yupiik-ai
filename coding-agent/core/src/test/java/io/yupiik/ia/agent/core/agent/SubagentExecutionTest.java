@@ -661,16 +661,6 @@ class SubagentExecutionTest {
         }
 
         @Override
-        public List<CanonicalKnowledgeAccess.Skill> skills(final Path workdir) {
-            return List.of();
-        }
-
-        @Override
-        public String skill(final String id, final Path workdir) {
-            return null;
-        }
-
-        @Override
         public Consumer<SessionEntry> evidenceAppender(final String session) {
             return entry -> {};
         }
