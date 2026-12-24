@@ -45,21 +45,20 @@ class SkillToolTest {
         static Path temp;
 
         @Test
-        void sharedToolLoadsSameNamedSkillsFromEachSessionRoot(@Fusion final CodingAgentConfiguration configuration)
-                throws IOException {
+        void sharedToolLoadsSameNamedSkillsFromEachSessionRoot(@Fusion final SkillTool tool) throws IOException {
             final var first = temp.resolve("first");
             final var second = temp.resolve("second");
-            skill(first.resolve(".opencode/skills"), "shared", "First instructions");
+            final var raw = "\uFEFF---\r\nname: 'declared'\r\n---\r\nFirst instructions";
+            skill(first.resolve(".opencode/skills"), "shared", raw);
             skill(second.resolve(".opencode/skills"), "shared", "Second instructions");
-            final var tool = new SkillTool(configuration);
             assertEquals(
-                    ToolResult.ok("First instructions"),
+                    ToolResult.ok(raw),
                     tool.execute(Map.of("name", "shared"), ToolContext.empty(first, new DisabledSandbox(first))));
             assertEquals(
                     ToolResult.ok("Second instructions"),
                     tool.execute(Map.of("name", "shared"), ToolContext.empty(second, new DisabledSandbox(second))));
             assertEquals(
-                    ToolResult.ok("First instructions"),
+                    ToolResult.ok(raw),
                     tool.execute(Map.of("name", "shared"), ToolContext.empty(first, new DisabledSandbox(first))));
         }
     }
@@ -82,11 +81,11 @@ class SkillToolTest {
             final var inSecond =
                     tool.execute(Map.of("name", "only-first"), ToolContext.empty(second, new DisabledSandbox(second)));
             assertFalse(inSecond.success());
-            assertEquals("Skill not found: only-first. Available: only-second, global", inSecond.output());
+            assertEquals("Skill not found: only-first. Available: global, only-second", inSecond.output());
             final var inFirst =
                     tool.execute(Map.of("name", "only-second"), ToolContext.empty(first, new DisabledSandbox(first)));
             assertFalse(inFirst.success());
-            assertEquals("Skill not found: only-second. Available: only-first, global", inFirst.output());
+            assertEquals("Skill not found: only-second. Available: global, only-first", inFirst.output());
         }
     }
 

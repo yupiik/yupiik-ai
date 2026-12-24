@@ -25,6 +25,7 @@ import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.CanonicalKnowledgeAccess;
 import io.yupiik.ia.agent.core.memory.MemoryStore;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -44,6 +45,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class KnowledgeCatalogTest {
+    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+
     @TempDir
     Path temporary;
 
@@ -227,11 +230,11 @@ class KnowledgeCatalogTest {
                                 rendezvous(barrier);
                                 assertTrue(store.readProject(temporary, alphaSelection)
                                         .contains("Prefer alpha tests."));
-                                assertTrue(assertDoesNotThrow(() -> SkillLocator.skill(
-                                                configuration, firstSkill, temporary, alphaSelection))
+                                assertTrue(assertDoesNotThrow(() ->
+                                                LOCATOR.skill(configuration, firstSkill, temporary, alphaSelection))
                                         .contains("alpha tests"));
-                                assertNull(assertDoesNotThrow(() ->
-                                        SkillLocator.skill(configuration, secondSkill, temporary, alphaSelection)));
+                                assertNull(assertDoesNotThrow(
+                                        () -> LOCATOR.skill(configuration, secondSkill, temporary, alphaSelection)));
                                 for (var i = 0; i < 16; i++) {
                                     assertTrue(
                                             alpha.memory(false, alpha.workdir()).contains("Prefer alpha tests."));
@@ -263,11 +266,11 @@ class KnowledgeCatalogTest {
                         rendezvous(barrier);
                         assertTrue(
                                 store.readProject(beta.workdir(), betaSelection).contains("Prefer beta tests."));
-                        assertTrue(assertDoesNotThrow(() ->
-                                        SkillLocator.skill(configuration, secondSkill, beta.workdir(), betaSelection))
+                        assertTrue(assertDoesNotThrow(
+                                        () -> LOCATOR.skill(configuration, secondSkill, beta.workdir(), betaSelection))
                                 .contains("beta tests"));
                         assertNull(assertDoesNotThrow(
-                                () -> SkillLocator.skill(configuration, firstSkill, beta.workdir(), betaSelection)));
+                                () -> LOCATOR.skill(configuration, firstSkill, beta.workdir(), betaSelection)));
                         for (var i = 0; i < 16; i++) {
                             assertTrue(beta.memory(false, beta.workdir()).contains("Prefer beta tests."));
                             assertFalse(beta.memory(false, beta.workdir()).contains("alpha"));
@@ -511,7 +514,7 @@ class KnowledgeCatalogTest {
             assertThrows(IllegalArgumentException.class, store::readGlobal);
             assertThrows(IllegalArgumentException.class, () -> store.readProject(temporary));
             assertThrows(IllegalArgumentException.class, () -> store.canonicalWrite(false, "bypass", temporary));
-            assertThrows(IllegalArgumentException.class, () -> SkillLocator.skillDirectories(configuration, temporary));
+            assertThrows(IllegalArgumentException.class, () -> LOCATOR.skillDirectories(configuration, temporary));
             assertThrows(IllegalArgumentException.class, adapter::exposure);
             assertThrows(IllegalArgumentException.class, () -> adapter.producingPolicy(policy));
             assertThrows(NullPointerException.class, () -> adapter.bind(null, temporary, "s", "t", policy, null));

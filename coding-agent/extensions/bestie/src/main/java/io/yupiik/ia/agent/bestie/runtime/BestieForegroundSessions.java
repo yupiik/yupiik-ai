@@ -753,6 +753,12 @@ public final class BestieForegroundSessions {
                 checkActive();
                 return access.skill(skill, workdir);
             }
+
+            @Override
+            public String skillResource(final String id, final String resource, final Path workdir) {
+                checkActive();
+                return access.skillResource(id, resource, workdir);
+            }
         }
 
         private void requireTurn(final Turn turn) {

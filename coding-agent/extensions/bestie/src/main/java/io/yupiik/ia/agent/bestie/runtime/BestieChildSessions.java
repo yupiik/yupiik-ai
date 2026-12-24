@@ -400,6 +400,12 @@ public class BestieChildSessions implements SubagentSessionHook {
             checkActive();
             return access.skill(id, workdir);
         }
+
+        @Override
+        public String skillResource(final String id, final String resource, final Path workdir) {
+            checkActive();
+            return access.skillResource(id, resource, workdir);
+        }
     }
 
     private LearningSources.Registration parent(final String session) {

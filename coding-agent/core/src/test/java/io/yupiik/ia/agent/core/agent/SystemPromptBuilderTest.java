@@ -36,6 +36,7 @@ import io.yupiik.ia.agent.core.llm.ChatSettings;
 import io.yupiik.ia.agent.core.memory.MemoryStore;
 import io.yupiik.ia.agent.core.permissions.PermissionService;
 import io.yupiik.ia.agent.core.session.SessionMetadata;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.todo.TodoItem;
 import io.yupiik.ia.agent.core.todo.TodoStore;
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 @ExtendWith(TestJsonMapper.class)
 class SystemPromptBuilderTest {
+    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
 
     @TempDir
     Path storageHome;
@@ -188,10 +190,11 @@ class SystemPromptBuilderTest {
             assertFalse(
                     prompt.contains("Use the skill body here."),
                     "skill bodies should never be inlined; they load on demand via the skill tool");
-            final var catalog = SkillLocator.availableSkillsCatalog(cfg, cfg.resolveWorkingDir());
+            final var catalog = LOCATOR.availableSkillsCatalog(cfg, cfg.resolveWorkingDir());
             assertTrue(prompt.contains(catalog), "metadata must be available in this session's prompt");
             assertTrue(
-                    catalog.contains("<skill><name>custom-name</name>"), "catalog should list the skill: " + catalog);
+                    catalog.contains("<skill><name>my-skill</name>"),
+                    "catalog should use the loadable directory name: " + catalog);
             assertTrue(
                     catalog.contains("<description>a skill</description>"),
                     "catalog should carry the description: " + catalog);
@@ -213,7 +216,7 @@ class SystemPromptBuilderTest {
                     prompt.contains("<skill name=\"proj-skill\">"),
                     "no skill block should be inlined in the system prompt");
             assertTrue(
-                    SkillLocator.availableSkillsCatalog(cfg, cfg.resolveWorkingDir())
+                    LOCATOR.availableSkillsCatalog(cfg, cfg.resolveWorkingDir())
                             .contains("<skill><name>proj-skill</name>"),
                     "the skill tool catalog should still list project skills");
         }
@@ -444,7 +447,7 @@ class SystemPromptBuilderTest {
         @Test
         void skillsLocatorIncludesAgentsGlobalDir() {
             final var cfg = configuration;
-            final var dirs = SkillLocator.skillDirectories(cfg, cfg.resolveWorkingDir());
+            final var dirs = LOCATOR.skillDirectories(cfg, cfg.resolveWorkingDir());
             assertTrue(
                     dirs.contains(Path.of(cfg.resolveHome(), ".agents", "skills")),
                     "~/.agents/skills should be a global skill directory: " + dirs);

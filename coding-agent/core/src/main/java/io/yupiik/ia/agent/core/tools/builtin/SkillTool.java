@@ -18,7 +18,9 @@ package io.yupiik.ia.agent.core.tools.builtin;
 import static io.yupiik.ia.agent.core.tools.ToolArgs.arg;
 
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
+import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.EmbeddedTool;
 import io.yupiik.ia.agent.core.tools.Schemas;
@@ -28,10 +30,14 @@ import io.yupiik.ia.agent.core.tools.ToolResult;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 @ApplicationScoped
 public class SkillTool implements EmbeddedTool {
+    @Injection
+    SkillLocator skillLocator = new SkillLocator(new FrontmatterParser(), List.of());
+
     private final CodingAgentConfiguration configuration;
 
     public SkillTool(final CodingAgentConfiguration configuration) {
@@ -66,7 +72,13 @@ public class SkillTool implements EmbeddedTool {
 
     @Override
     public Map<String, Object> schema() {
-        return Schemas.object(Map.of("name", Schemas.str("The skill name to load.")), "name");
+        return Schemas.object(
+                Map.of(
+                        "name",
+                        Schemas.str("The skill name to load."),
+                        "resource",
+                        Schemas.str("Optional UTF-8 companion path relative to the selected JAR skill.")),
+                "name");
     }
 
     @Override
@@ -82,18 +94,28 @@ public class SkillTool implements EmbeddedTool {
         }
         final var workingDir = context.projectDir();
         try {
-            final var body = SkillLocator.skill(configuration, name, workingDir, context.knowledgeSelection());
+            final var resource = arg(args, "resource");
+            final var selection = context.knowledgeSelection();
+            final var body = resource == null
+                    ? skillLocator.skill(configuration, name, workingDir, selection)
+                    : skillLocator.skillResource(configuration, name, resource, workingDir, selection);
             return body == null
-                    ? ToolResult.error("Skill not found: " + name + ". Available: "
-                            + String.join(
-                                    ", ",
-                                    SkillLocator.availableSkills(
-                                                    configuration, workingDir, context.knowledgeSelection())
-                                            .stream()
-                                            .map(SkillLocator.SkillDescriptor::name)
-                                            .toList()))
+                    ? ToolResult.error(
+                            resource != null
+                                    ? "Skill resource not found: " + resource
+                                    : "Skill not found: " + name + ". Available: "
+                                            + String.join(
+                                                    ", ",
+                                                    skillLocator
+                                                            .catalog(
+                                                                    configuration,
+                                                                    workingDir,
+                                                                    context.knowledgeSelection())
+                                                            .stream()
+                                                            .map(SkillLocator.SkillDescriptor::name)
+                                                            .toList()))
                     : ToolResult.ok(body);
-        } catch (final IOException | UncheckedIOException e) {
+        } catch (final IOException | UncheckedIOException | IllegalArgumentException e) {
             return ToolResult.error("Cannot read skill " + name + ": " + e.getMessage());
         }
     }

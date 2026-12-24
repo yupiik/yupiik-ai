@@ -66,6 +66,7 @@ import io.yupiik.ia.agent.core.memory.MemoryStore;
 import io.yupiik.ia.agent.core.security.PersistentContentSecrets;
 import io.yupiik.ia.agent.core.security.SecretRegistry;
 import io.yupiik.ia.agent.core.session.SessionEntry;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -102,6 +103,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BestieLearningRuntimeTest {
+    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
     private final TestStandardStreams streams = new TestStandardStreams();
 
     @TempDir
@@ -1355,12 +1357,11 @@ class BestieLearningRuntimeTest {
             assertThrows(IllegalArgumentException.class, () -> store.replace(false, List.of("bypass"), temporary));
             assertThrows(IllegalArgumentException.class, () -> store.readProject(temporary));
             assertThrows(IllegalArgumentException.class, () -> store.canonicalWrite(false, "bypass", temporary));
-            assertThrows(IllegalArgumentException.class, () -> SkillLocator.skillDirectories(configuration, temporary));
+            assertThrows(IllegalArgumentException.class, () -> LOCATOR.skillDirectories(configuration, temporary));
             assertThrows(
                     UnsupportedOperationException.class,
-                    () -> SkillLocator.skillDirectories(configuration, temporary, selection));
-            assertTrue(
-                    SkillLocator.skillNames(configuration, temporary, selection).isEmpty());
+                    () -> LOCATOR.skillDirectories(configuration, temporary, selection));
+            assertTrue(LOCATOR.skillNames(configuration, temporary, selection).isEmpty());
             assertEquals(
                     "", store.readProject(temporary, selection), "mid-turn publication does not rewrite a frozen pin");
             final var refreshed =

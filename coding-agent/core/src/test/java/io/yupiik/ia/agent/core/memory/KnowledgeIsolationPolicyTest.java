@@ -40,6 +40,7 @@ import io.yupiik.ia.agent.core.llm.Usage;
 import io.yupiik.ia.agent.core.maven.MavenRepositoryKnowledgeService;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
 import io.yupiik.ia.agent.core.session.AgentSessionService;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.ToolContext;
 import io.yupiik.ia.agent.core.tools.builtin.MemoryWriteTool;
@@ -58,6 +59,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class KnowledgeIsolationPolicyTest {
+    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
+
     @Nested
     @FusionSupport(modules = Isolated.Module.class)
     class Isolated {
@@ -198,16 +201,16 @@ class KnowledgeIsolationPolicyTest {
                 skill(ordinary, "collision", "ordinary metadata", "ordinary body");
                 skill(ordinary, "ordinary-only", "ordinary metadata", "ordinary body");
             }
-            assertEquals(List.of(first, second), SkillLocator.skillDirectories(configuration, root));
-            assertEquals(List.of("collision", "second-only"), SkillLocator.skillNames(configuration, root));
-            assertEquals(selected, SkillLocator.find(configuration, "collision", root));
+            assertEquals(List.of(first, second), LOCATOR.skillDirectories(configuration, root));
+            assertEquals(List.of("collision", "second-only"), LOCATOR.skillNames(configuration, root));
+            assertEquals(selected, LOCATOR.find(configuration, "collision", root));
             assertEquals(
                     List.of(
                             new SkillLocator.SkillDescriptor("collision", "selected metadata"),
                             new SkillLocator.SkillDescriptor("second-only", "second metadata")),
-                    SkillLocator.availableSkills(configuration, root));
-            assertEquals(selected, SkillLocator.find(configuration, "collision", temp.resolve("unrelated")));
-            assertNull(SkillLocator.find(configuration, "ordinary-only", root));
+                    LOCATOR.availableSkills(configuration, root));
+            assertEquals(selected, LOCATOR.find(configuration, "collision", temp.resolve("unrelated")));
+            assertNull(LOCATOR.find(configuration, "ordinary-only", root));
             final var tool = new SkillTool(configuration);
             assertTrue(tool.execute(Map.of("name", "collision"), context(root))
                     .output()
@@ -306,10 +309,10 @@ class KnowledgeIsolationPolicyTest {
         @Test
         void emptyExclusiveRootsDoNotFallBack(@Fusion final CodingAgentConfiguration configuration) throws Exception {
             skill(temp.resolve("skills"), "ordinary", "ordinary metadata", "body");
-            assertTrue(SkillLocator.skillDirectories(configuration, temp).isEmpty());
-            assertTrue(SkillLocator.skillNames(configuration, temp).isEmpty());
-            assertEquals("", SkillLocator.availableSkillsCatalog(configuration, temp));
-            assertNull(SkillLocator.find(configuration, "ordinary", temp));
+            assertTrue(LOCATOR.skillDirectories(configuration, temp).isEmpty());
+            assertTrue(LOCATOR.skillNames(configuration, temp).isEmpty());
+            assertEquals("", LOCATOR.availableSkillsCatalog(configuration, temp));
+            assertNull(LOCATOR.find(configuration, "ordinary", temp));
         }
     }
 
@@ -335,7 +338,7 @@ class KnowledgeIsolationPolicyTest {
             final var store = new MemoryStore(configuration);
             assertEquals(MemoryStore.projectFile(temp), store.projectMemoryFile(temp));
             final var file = skill(temp.resolve("skills"), "ordinary", "ordinary metadata", "body");
-            assertEquals(file, SkillLocator.find(configuration, "ordinary", temp.resolve("project")));
+            assertEquals(file, LOCATOR.find(configuration, "ordinary", temp.resolve("project")));
             final var maven = new MavenContribution();
             assertTrue(prompt(configuration, maven, temp).contains("maven contribution"));
             assertEquals(1, maven.calls);

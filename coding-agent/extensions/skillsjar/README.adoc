@@ -1,0 +1,33 @@
+= SkillsJars
+
+YCA can load published SkillsJars without unpacking them or adding them to the application classpath.
+Declare exact release coordinates and exact, case-sensitive `SKILL.md` paths in the project's `.yca/skills-jars.json`:
+
+[source,json]
+----
+{
+  "skills": [
+    {
+      "name": "review-checklist",
+      "gav": "com.example:team-skills:1.2.0",
+      "entry": "META-INF/skills/review-checklist/SKILL.md"
+    }
+  ]
+}
+----
+
+YCA resolves a declared skill on first use: it checks the local Maven cache first, then tries matching configured repositories.
+Use `yca skills sync` to validate the declarations, diagnose resolution failures, or warm the cache ahead of time.
+Session discovery lists declared aliases without fetching artifacts; cached archives also provide their skill descriptions.
+Set `yca.skillsjar.enabled=false` to turn off SkillsJars without disabling filesystem skills.
+The manifest is relative to the session project directory (the working directory captured when the session starts), not a shell tool call override.
+Use the declared `name` in `AGENTS.md`; `skill` accepts an optional `resource` path relative to the selected `SKILL.md`.
+Project and user filesystem skills take precedence over a bundle alias of the same name.
+Exclusive roots and Bestie canonical sessions do not use project declarations.
+Bestie uses its configured global and task-specific registrations and does not fetch at runtime.
+
+Set `yca.skillsjar.maxEntryBytes` to change the uncompressed byte limit per `SKILL.md` or resource (default: 1 MiB, 1048576 bytes).
+Entries must be valid UTF-8, and archive skills use the same frontmatter parser as filesystem skills.
+Archives are read directly, never extracted or executed.
+Replacing a JAR at the same local coordinates can change the content read by a later lookup.
+See link:../simple-maven-resolver/README.adoc[Simple Maven resolver] for repository and authentication configuration.

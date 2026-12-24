@@ -17,6 +17,7 @@ package io.yupiik.ia.agent.core.agent;
 
 import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
+import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.codegraph.StructuralCodeGraph;
 import io.yupiik.ia.agent.core.configuration.AgentMode;
@@ -43,6 +44,7 @@ import io.yupiik.ia.agent.core.session.SessionEvidence;
 import io.yupiik.ia.agent.core.session.SessionInvocationEvidence;
 import io.yupiik.ia.agent.core.session.SessionStore;
 import io.yupiik.ia.agent.core.session.SubagentInvocationHistory;
+import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.snapshot.SnapshotStore;
 import io.yupiik.ia.agent.core.todo.InMemoryTodoStore;
 import io.yupiik.ia.agent.core.todo.TodoStore;
@@ -71,6 +73,9 @@ import java.util.stream.Stream;
 
 @ApplicationScoped
 public class SubagentRunner {
+    @Injection
+    SkillLocator skillLocator;
+
     private final SubagentDeliveryBus deliveryBus;
     private final List<SubagentSessionHook> sessionHooks;
     protected final ChatClient chatClient;
@@ -647,6 +652,7 @@ public class SubagentRunner {
                 secretRedactor,
                 parentWorkdir,
                 childKnowledge);
+        subagentSystemPromptBuilder.attachSkillLocator(skillLocator);
         subagentSystemPromptBuilder.attachSession(subagentSessionId);
 
         final var subagentContextView = new ContextView(configuration.compression());

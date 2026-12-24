@@ -19,6 +19,7 @@ import static java.util.stream.Collectors.toSet;
 
 import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
+import io.yupiik.fusion.framework.build.api.scanning.Injection;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.agent.AgentEvent;
 import io.yupiik.ia.agent.core.agent.AgentLoop;
@@ -60,6 +61,7 @@ import io.yupiik.ia.agent.core.sandbox.TaskSandboxPolicy;
 import io.yupiik.ia.agent.core.security.SecretRedactor;
 import io.yupiik.ia.agent.core.session.SessionMetadata;
 import io.yupiik.ia.agent.core.session.SessionStore;
+import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.snapshot.SnapshotStore;
 import io.yupiik.ia.agent.core.todo.TodoStore;
 import io.yupiik.ia.agent.core.tools.ArtifactOutput;
@@ -96,6 +98,9 @@ import java.util.concurrent.ExecutorService;
  */
 @ApplicationScoped
 public class SessionRuntimeFactory {
+    @Injection
+    SkillLocator skillLocator;
+
     private final SubagentDeliveryBus deliveryBus;
     private final ChatClient chatClient;
     private final ToolRegistry toolRegistry;
@@ -805,6 +810,7 @@ public class SessionRuntimeFactory {
                             secretRedactor,
                             workdir,
                             knowledgeSelection);
+            systemPromptBuilder.attachSkillLocator(skillLocator);
             systemPromptBuilder.attachSession(sessionId);
             final var executions = wiring == null
                     ? toolExecutionService

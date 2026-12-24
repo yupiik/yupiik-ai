@@ -1,0 +1,230 @@
+/*
+ * Copyright (c) 2026 - Yupiik SAS - https://yupiik.io/
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+package io.yupiik.ia.agent.maven;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import io.yupiik.fusion.framework.api.ConfiguringContainer;
+import io.yupiik.fusion.framework.api.configuration.ConfigurationSource;
+import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
+import io.yupiik.fusion.framework.api.scope.DefaultScoped;
+import io.yupiik.ia.agent.maven.MavenConfiguration.Repository;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class MavenResolverTest {
+    private static final String GAV = "org.example:demo:1.0";
+    private static final String ARTIFACT = "org/example/demo/1.0/demo-1.0.jar";
+
+    @TempDir
+    Path repository;
+
+    @Test
+    void fusionBindsLocalRepositoryAndOrderedRepositories() {
+        final var values = Map.of(
+                "yca.maven.localRepository",
+                repository.toString(),
+                "yca.maven.repositories.length",
+                "2",
+                "yca.maven.repositories.0.id",
+                "internal",
+                "yca.maven.repositories.0.url",
+                "https://example.test/one/",
+                "yca.maven.repositories.0.includes",
+                "org/example",
+                "yca.maven.repositories.0.allowCredentialsOverHttp",
+                "true",
+                "yca.maven.repositories.1.url",
+                "https://example.test/two/",
+                "yca.maven.settingsXml",
+                repository.resolve("settings.xml").toString());
+        try (final var container = ConfiguringContainer.of()
+                        .disableAutoDiscovery(true)
+                        .register(new SimpleMavenResolverModule())
+                        .register(new ProvidedInstanceBean<>(
+                                DefaultScoped.class, ConfigurationSource.class, () -> values::get))
+                        .start();
+                final var config = container.lookup(MavenConfiguration.class)) {
+            assertEquals(repository.toString(), config.instance().localRepository());
+            assertEquals(
+                    List.of(
+                            new Repository(
+                                    "internal", "https://example.test/one/", null, List.of("org/example"), null, true),
+                            new Repository(null, "https://example.test/two/")),
+                    config.instance().repositories());
+            assertEquals(
+                    repository.resolve("settings.xml").toString(),
+                    config.instance().settingsXml());
+        }
+    }
+
+    @Test
+    void fusionDefaultsToLocalOnly() {
+        try (final var container = ConfiguringContainer.of()
+                        .disableAutoDiscovery(true)
+                        .register(new SimpleMavenResolverModule())
+                        .register(new ProvidedInstanceBean<>(
+                                DefaultScoped.class, ConfigurationSource.class, () -> key -> null))
+                        .start();
+                final var config = container.lookup(MavenConfiguration.class)) {
+            assertEquals(
+                    Path.of(System.getProperty("user.home", "."), ".m2", "repository")
+                            .toString(),
+                    config.instance().localRepository());
+            assertTrue(config.instance().repositories().isEmpty());
+            assertEquals(
+                    System.getProperty("yca.maven.settingsXml"),
+                    config.instance().settingsXml());
+            assertEquals(
+                    Path.of(System.getProperty("user.home", "."), ".m2", "settings.xml")
+                            .toString(),
+                    new MavenConfiguration(repository.toString(), List.of()).settingsXml());
+        }
+    }
+
+    @Test
+    void rejectsClientsThatFollowRedirects() {
+        final var configuration = new MavenConfiguration(repository.toString(), List.of());
+        try (final var client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build()) {
+            assertThrows(IllegalArgumentException.class, () -> new MavenResolver(configuration, client));
+        }
+    }
+
+    @Test
+    void localUsesOnlyExactJarPaths() throws Exception {
+        try (final var client = HttpClient.newHttpClient()) {
+            final var resolver = new MavenResolver(new MavenConfiguration(repository.toString(), List.of()), client);
+            assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));
+            assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
+            for (final var invalid : List.of(
+                    "org..example:a:1",
+                    "../example:a:1",
+                    "org.example:..:1",
+                    "org.example:a:%2e%2e",
+                    "org.example:a:1/2",
+                    "org.example:a:[1,2)",
+                    "org.example:a:RELEASE",
+                    "org.example:a:LATEST",
+                    "org.example:a:jar:1",
+                    "org.example:a:")) {
+                assertThrows(IllegalArgumentException.class, () -> resolver.local(invalid), invalid);
+                assertThrows(IllegalArgumentException.class, () -> resolver.resolve(invalid), invalid);
+            }
+            final var artifact = repository.resolve(ARTIFACT);
+            Files.createDirectories(artifact.getParent());
+            Files.writeString(artifact, "cached");
+            assertEquals(artifact, resolver.local(GAV));
+            assertEquals(artifact, resolver.resolve(GAV));
+        }
+    }
+
+    @Test
+    void orderedHttpFallbackCachesExactArtifactButLocalNeverDownloads() throws Exception {
+        final var requests = new ConcurrentLinkedQueue<String>();
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (final var client = HttpClient.newHttpClient()) {
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    final var path = exchange.getRequestURI().getPath();
+                    requests.add(exchange.getRequestMethod() + ' ' + path);
+                    if (path.equals("/second/" + ARTIFACT)) {
+                        final var bytes = "artifact".getBytes(UTF_8);
+                        exchange.sendResponseHeaders(200, bytes.length);
+                        exchange.getResponseBody().write(bytes);
+                    } else {
+                        exchange.sendResponseHeaders(404, -1);
+                    }
+                }
+            });
+            server.start();
+            final var base = "http://127.0.0.1:" + server.getAddress().getPort();
+            final var resolver = new MavenResolver(
+                    new MavenConfiguration(
+                            repository.toString(),
+                            List.of(
+                                    new Repository("skip", base + "/skip", null, List.of("org/examples"), null, false),
+                                    new Repository(
+                                            "exclude",
+                                            base + "/exclude",
+                                            null,
+                                            List.of("org/example"),
+                                            List.of("org/example/demo/"),
+                                            false),
+                                    new Repository(null, base + "/first", null, List.of("org/example/"), null, false),
+                                    new Repository(null, base + "/second/"))),
+                    client);
+            assertThrows(NoSuchFileException.class, () -> resolver.local(GAV));
+            assertTrue(requests.isEmpty());
+            final var artifact = resolver.resolve(GAV);
+            assertEquals(repository.resolve(ARTIFACT), artifact);
+            assertEquals("artifact", Files.readString(artifact));
+            assertEquals(artifact, resolver.resolve(GAV));
+            assertEquals(List.of("GET /first/" + ARTIFACT, "GET /second/" + ARTIFACT), new ArrayList<>(requests));
+            try (final var files = Files.list(artifact.getParent())) {
+                assertEquals(List.of(artifact), files.toList());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void failedResponsesNeverPublishAnArtifact() throws Exception {
+        final var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try (final var client = HttpClient.newHttpClient()) {
+            server.createContext("/", exchange -> {
+                try (exchange) {
+                    exchange.sendResponseHeaders(206, 1);
+                    exchange.getResponseBody().write('x');
+                }
+            });
+            server.start();
+            final var resolver = new MavenResolver(
+                    new MavenConfiguration(
+                            repository.toString(),
+                            List.of(new Repository(
+                                    null,
+                                    "http://127.0.0.1:" + server.getAddress().getPort()))),
+                    client);
+            final var failure = assertThrows(NoSuchFileException.class, () -> resolver.resolve(GAV));
+            assertEquals(1, failure.getSuppressed().length);
+            assertTrue(failure.getSuppressed()[0].getMessage().contains("HTTP 206"));
+            final var artifact = repository.resolve(ARTIFACT);
+            assertFalse(Files.exists(artifact));
+            try (final var files = Files.list(artifact.getParent())) {
+                assertTrue(files.findAny().isEmpty());
+            }
+        } finally {
+            server.stop(0);
+        }
+    }
+}

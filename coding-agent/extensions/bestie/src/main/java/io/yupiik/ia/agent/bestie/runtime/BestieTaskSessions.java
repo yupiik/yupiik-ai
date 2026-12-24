@@ -597,6 +597,12 @@ public final class BestieTaskSessions {
             return access.skill(skill, workdir);
         }
 
+        @Override
+        public String skillResource(final String id, final String resource, final Path workdir) {
+            checkActive();
+            return access.skillResource(id, resource, workdir);
+        }
+
         /** Stop append authority immediately without publishing a closure/termination receipt. */
         public void fence() {
             try (final var ignored = gate.exclusive()) {

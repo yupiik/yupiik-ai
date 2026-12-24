@@ -197,6 +197,10 @@ public final class CanonicalKnowledgeAccess {
         List<Skill> skills(Path workdir);
 
         String skill(String id, Path workdir);
+
+        default String skillResource(final String id, final String resource, final Path workdir) {
+            return null;
+        }
     }
 
     public record Skill(String id, String description) {}

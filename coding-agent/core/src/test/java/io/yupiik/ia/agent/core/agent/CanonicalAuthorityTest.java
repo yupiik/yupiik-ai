@@ -38,6 +38,7 @@ import io.yupiik.ia.agent.core.runtime.Cancellations;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
 import io.yupiik.ia.agent.core.session.InMemorySessionStore;
 import io.yupiik.ia.agent.core.shell.SessionRuntimeFactory;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.core.skills.SkillLocator;
 import io.yupiik.ia.agent.core.tools.EmbeddedTool;
 import io.yupiik.ia.agent.core.tools.ToolCategory;
@@ -77,6 +78,7 @@ import org.junit.jupiter.api.io.TempDir;
 @ExtendWith(TestJsonMapper.class)
 @Timeout(30)
 class CanonicalAuthorityTest {
+    private static final SkillLocator LOCATOR = new SkillLocator(new FrontmatterParser(), List.of());
     private static final Emitter NOOP = new Emitter() {
         @Override
         public <T> void emit(final T event) {}
@@ -276,12 +278,12 @@ class CanonicalAuthorityTest {
             Files.writeString(file, "- forbidden legacy memory\n");
             assertThrows(NullPointerException.class, () -> Selection.canonicalRequired(null));
             assertThrows(NullPointerException.class, () -> store.readProject(root, null));
-            assertThrows(NullPointerException.class, () -> SkillLocator.skill(configuration, "legacy", root, null));
+            assertThrows(NullPointerException.class, () -> LOCATOR.skill(configuration, "legacy", root, null));
             try (final var registration = CanonicalKnowledgeAccess.install(configuration, () -> null)) {
                 assertNotNull(registration);
                 assertThrows(NullPointerException.class, () -> store.readProject(root));
                 assertThrows(NullPointerException.class, () -> store.readProject(root, Selection.legacy()));
-                assertThrows(NullPointerException.class, () -> SkillLocator.availableSkills(configuration, root));
+                assertThrows(NullPointerException.class, () -> LOCATOR.availableSkills(configuration, root));
                 assertThrows(NullPointerException.class, () -> prompt(configuration, store, null));
             }
 
