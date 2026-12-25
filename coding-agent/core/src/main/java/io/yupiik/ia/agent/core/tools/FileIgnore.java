@@ -84,11 +84,13 @@ public final class FileIgnore {
         return new FileIgnore(root, List.copyOf(rules));
     }
 
-    /** Nearest ancestor of {@code from} (or itself) holding a {@code .git} entry; fallback is {@code from}. */
+    /** Nearest ancestor of {@code from} (or itself) with Git metadata. Falls back to {@code from}. */
     public static Path gitRoot(final Path from) {
         var current = Objects.requireNonNull(from, "workdir");
         while (current != null) {
-            if (Files.exists(current.resolve(".git"))) {
+            final var git = current.resolve(".git");
+            // Worktrees and submodules can use a gitfile. A metadata directory must at least have HEAD.
+            if (Files.isRegularFile(git) || Files.isRegularFile(git.resolve("HEAD"))) {
                 return current;
             }
             current = current.getParent();

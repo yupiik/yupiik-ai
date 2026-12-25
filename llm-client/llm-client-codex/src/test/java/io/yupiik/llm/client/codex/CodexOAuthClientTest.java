@@ -39,10 +39,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -207,41 +209,25 @@ class CodexOAuthClientTest {
 
         final var oauth = new CodexOAuthClient(
                 mapper, client, new CodexOAuthConfig(issuerUrl, null, null, null, BROWSER_CALLBACK_PORT));
-        final AtomicReference<Integer> callbackPort = new AtomicReference<>();
-        final AtomicReference<String> callbackState = new AtomicReference<>();
+        final var authorizeUrl = new CompletableFuture<String>();
+        // Keep the blocking flow off the ForkJoin worker that waits for the URL and sends the redirect.
+        try (final var executor = Executors.newSingleThreadExecutor()) {
+            final var result = executor.submit(() -> oauth.browserFlow(authorizeUrl::complete, b -> false));
+            try {
+                final var url = authorizeUrl.get(5, TimeUnit.SECONDS);
+                assertEquals(200, sendBrowserCallback(url, "thecode").statusCode());
 
-        // the browser flow is blocking; drive the callback server from the authorised sink and
-        // complete it right after the server (and the authorize URL) exist
-        final CompletableFuture<CodexTokenStore> result = CompletableFuture.supplyAsync(() -> oauth.browserFlow(
-                url -> {
-                    callbackPort.set(portOf(url));
-                    callbackState.set(stateOf(url));
-                },
-                b -> false));
+                final CodexTokenStore store = result.get(5, TimeUnit.SECONDS);
+                assertEquals("acc", store.accessToken());
+                assertEquals("acc-9", store.accountId());
 
-        // wait for the sink to learn the port, then simulate the browser redirect to the callback
-        final long deadline = System.currentTimeMillis() + 5_000;
-        while ((callbackPort.get() == null || callbackState.get() == null) && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20);
+                // The callback server must be released so the same port can be bound again.
+                final var probe = HttpServer.create(new InetSocketAddress("127.0.0.1", portOf(url)), 0);
+                probe.stop(0);
+            } finally {
+                result.cancel(true);
+            }
         }
-        assertNotNull(callbackPort.get(), "the authorize URL must expose the loopback port");
-
-        final var http = HttpClient.newHttpClient();
-        final var callback = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + callbackPort.get()
-                        + "/auth/callback?state=" + callbackState.get() + "&code=thecode"))
-                .GET()
-                .build();
-        assertEquals(
-                200, http.send(callback, HttpResponse.BodyHandlers.discarding()).statusCode());
-        http.close();
-
-        final CodexTokenStore store = result.get(5, TimeUnit.SECONDS);
-        assertEquals("acc", store.accessToken());
-        assertEquals("acc-9", store.accountId());
-
-        // the callback server must be released: binding on the same port again succeeds
-        final var probe = HttpServer.create(new InetSocketAddress("127.0.0.1", callbackPort.get()), 0);
-        probe.stop(0);
     }
 
     private static int portOf(final String authorizeUrl) {
@@ -259,20 +245,32 @@ class CodexOAuthClientTest {
         final var oauth = new CodexOAuthClient(
                 mapper, client, new CodexOAuthConfig(issuerUrl, null, null, null, BROWSER_CALLBACK_PORT));
         final var authorizeUrl = new CompletableFuture<String>();
-        final var result = CompletableFuture.supplyAsync(() -> oauth.browserFlow(authorizeUrl::complete, b -> false));
-        final var url = authorizeUrl.get(5, TimeUnit.SECONDS);
+        try (final var executor = Executors.newSingleThreadExecutor()) {
+            final var result = executor.submit(() -> oauth.browserFlow(authorizeUrl::complete, b -> false));
+            try {
+                final var url = authorizeUrl.get(5, TimeUnit.SECONDS);
+                final var response = sendBrowserCallback(url, "badcode");
+                assertEquals(500, response.statusCode());
+                assertTrue(response.body().contains("Login failed"));
+                assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
+                final var probe = HttpServer.create(new InetSocketAddress("127.0.0.1", portOf(url)), 0);
+                probe.stop(0);
+            } finally {
+                result.cancel(true);
+            }
+        }
+    }
+
+    private static HttpResponse<String> sendBrowserCallback(final String url, final String code)
+            throws IOException, InterruptedException {
         final var callback = HttpRequest.newBuilder(URI.create(
-                        "http://127.0.0.1:" + portOf(url) + "/auth/callback?state=" + stateOf(url) + "&code=badcode"))
+                        "http://127.0.0.1:" + portOf(url) + "/auth/callback?state=" + stateOf(url) + "&code=" + code))
+                .timeout(Duration.ofSeconds(5))
                 .GET()
                 .build();
         try (final var http = HttpClient.newHttpClient()) {
-            final var response = http.send(callback, HttpResponse.BodyHandlers.ofString());
-            assertEquals(500, response.statusCode());
-            assertTrue(response.body().contains("Login failed"));
+            return http.send(callback, HttpResponse.BodyHandlers.ofString());
         }
-        assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
-        final var probe = HttpServer.create(new InetSocketAddress("127.0.0.1", portOf(url)), 0);
-        probe.stop(0);
     }
 
     private static String stateOf(final String authorizeUrl) {

@@ -38,14 +38,16 @@ class GlobToolTest {
 
     @Test
     void skipsIgnoredDirsAndHonorsGitignore() throws IOException {
-        write(root.resolve(".gitignore"), "vendor/\n");
-        write(root.resolve("src/Main.java"), "class Main {}\n");
-        write(root.resolve("vendor/Lib.java"), "class Lib {}\n");
-        write(root.resolve(".yca/generated/graph/index.bin"), "x");
+        Files.createDirectory(root.resolve(".git"));
+        final var project = root.resolve("project");
+        write(project.resolve(".gitignore"), "vendor/\n");
+        write(project.resolve("src/Main.java"), "class Main {}\n");
+        write(project.resolve("vendor/Lib.java"), "class Lib {}\n");
+        write(project.resolve(".yca/generated/graph/Hidden.java"), "class Hidden {}\n");
 
         final var out = tool.execute(
-                        Map.of("pattern", "**/*.java", "path", root.toString()),
-                        ToolContext.empty(root, new DisabledSandbox(root)))
+                        Map.of("pattern", "**/*.java", "path", project.toString()),
+                        ToolContext.empty(project, new DisabledSandbox(project)))
                 .output();
 
         assertTrue(out.contains("Main.java"), out);
