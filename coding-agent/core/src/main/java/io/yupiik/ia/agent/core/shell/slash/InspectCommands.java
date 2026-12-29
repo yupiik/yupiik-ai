@@ -19,15 +19,20 @@ import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
 import io.yupiik.ia.agent.core.agent.SubagentRegistry;
 import io.yupiik.ia.agent.core.cli.slash.SlashCommandSpec;
 import io.yupiik.ia.agent.core.cli.slash.SlashGroup;
+import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.memory.MemoryProductionPolicy;
 import io.yupiik.ia.agent.core.session.AgentSessionService;
 import io.yupiik.ia.agent.core.shell.ShellEnv;
 import io.yupiik.ia.agent.core.shell.ShellOutcome;
+import io.yupiik.ia.agent.core.skills.SkillLocator;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 
 /**
- * Read-only inspection commands shared by every shell: memory, tools, todos.
+ * Read-only inspection commands shared by every shell.
  */
 @ApplicationScoped
 public class InspectCommands implements SlashCommandSet {
@@ -39,6 +44,8 @@ public class InspectCommands implements SlashCommandSet {
     private final AgentSessionService agentSessionService;
     private final MemoryProductionPolicy memoryProductionPolicy;
     private final SubagentRegistry subagents;
+    private final SkillLocator skillLocator;
+    private final CodingAgentConfiguration configuration;
 
     public InspectCommands(final AgentSessionService agentSessionService) {
         this(agentSessionService, null);
@@ -53,9 +60,20 @@ public class InspectCommands implements SlashCommandSet {
             final AgentSessionService agentSessionService,
             final MemoryProductionPolicy memoryProductionPolicy,
             final SubagentRegistry subagents) {
+        this(agentSessionService, memoryProductionPolicy, subagents, null, null);
+    }
+
+    public InspectCommands(
+            final AgentSessionService agentSessionService,
+            final MemoryProductionPolicy memoryProductionPolicy,
+            final SubagentRegistry subagents,
+            final SkillLocator skillLocator,
+            final CodingAgentConfiguration configuration) {
         this.agentSessionService = agentSessionService;
         this.memoryProductionPolicy = memoryProductionPolicy;
         this.subagents = subagents;
+        this.skillLocator = skillLocator;
+        this.configuration = configuration;
     }
 
     @Override
@@ -77,11 +95,68 @@ public class InspectCommands implements SlashCommandSet {
                         SlashAction.sync(this::tools)),
                 SlashCommand.of(
                         new SlashCommandSpec(
+                                "/skill",
+                                "[name]",
+                                "list available skills or display a skill by name",
+                                SlashGroup.INSPECT),
+                        ArgCompletion.wholeArgument("skill", this::skillNames),
+                        SlashAction.sync(this::skill)),
+                SlashCommand.of(
+                        new SlashCommandSpec(
                                 "/executing-tools", null, "list the tools currently executing", SlashGroup.INSPECT),
                         SlashAction.sync(this::executingTools)),
                 SlashCommand.of(
                         new SlashCommandSpec("/todos", null, "show the todo list", SlashGroup.INSPECT),
                         SlashAction.sync(this::todos)));
+    }
+
+    private boolean skillsEnabled() {
+        return configuration != null
+                && configuration.skills() != null
+                && configuration.skills().enabled();
+    }
+
+    private List<String> skillNames(final ArgCompletion.Env env) {
+        final var scope = env.skillScope();
+        if (!skillsEnabled() || scope == null) {
+            return List.of();
+        }
+        try {
+            return skillLocator.skillNames(configuration, scope.workdir(), scope.sessionId());
+        } catch (final UncheckedIOException | IllegalArgumentException e) {
+            return List.of();
+        }
+    }
+
+    private ShellOutcome skill(final String arg, final ShellEnv env) {
+        if (!skillsEnabled()) {
+            return ShellOutcome.status("Skills are disabled.");
+        }
+        final var session = env.session();
+        final var workdir = session.runtime().workdir();
+        final var sessionId = session.sessionId();
+        try {
+            if (arg == null || arg.isBlank()) {
+                final var skills = skillLocator.catalog(configuration, workdir, sessionId);
+                if (skills.isEmpty()) {
+                    return ShellOutcome.status("No skills available.");
+                }
+                final var rows = skills.stream()
+                        .sorted(Comparator.comparing(SkillLocator.SkillDescriptor::name))
+                        .map(skill ->
+                                List.of(SlashRegistry.cell(skill.name()), SlashRegistry.cell(skill.description())))
+                        .toList();
+                return ShellOutcome.transcript(
+                        "**Skills**\n\n" + SlashRegistry.table(List.of("name", "description"), rows));
+            }
+            final var content = skillLocator.skill(configuration, arg, workdir, sessionId);
+            return content == null
+                    ? ShellOutcome.error("Skill not found: " + arg + ". Use /skill to list available skills.")
+                    : ShellOutcome.transcript(SlashRegistry.fence(content, "text"));
+        } catch (final IOException | UncheckedIOException | IllegalArgumentException e) {
+            return ShellOutcome.error((arg == null || arg.isBlank() ? "Cannot list skills" : "Cannot read skill " + arg)
+                    + ": " + e.getMessage());
+        }
     }
 
     private ShellOutcome memory(final String arg, final ShellEnv env) {

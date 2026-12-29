@@ -577,6 +577,14 @@ public class TuiCommand implements Runnable {
             }
 
             @Override
+            public ArgCompletion.SkillScope skillScope() {
+                final var current = active();
+                return current == null
+                        ? null
+                        : new ArgCompletion.SkillScope(current.runtime().workdir(), current.sessionId);
+            }
+
+            @Override
             public List<String> subagents() {
                 final var state = active();
                 return subagentRegistry == null || state == null
