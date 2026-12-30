@@ -30,8 +30,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Web {@link ShellFrontend}: every agent event (already routed to this session
@@ -47,8 +50,14 @@ public class WebShellFrontend implements ShellFrontend {
     private final JsonMapper mapper;
     private final SpeakerLabels speakerLabels;
     private final Function<String, String> sessionCreator;
+    private final ReentrantLock eventLock = new ReentrantLock();
+    private Supplier<String> acpProvider = () -> null;
+    private Supplier<Map<String, Object>> acpControlState;
+    private boolean turnRunning;
+    // Guarded by eventLock, like live event publication and subscription registration/replay.
+    private WebEventDto acpUsage;
     private final SubagentLifecycle subagentLifecycle = new SubagentLifecycle();
-    // Guarded by this frontend's monitor together with subscription registration and replay.
+    // Guarded by eventLock.
     // A null key is the main turn; each child can independently start and clear a wait.
     private final Map<String, LiveWait> waits = new LinkedHashMap<>();
     private final Set<String> activeChildren = new HashSet<>();
@@ -102,6 +111,28 @@ public class WebShellFrontend implements ShellFrontend {
         return sessionCreator.apply(sessionId);
     }
 
+    void acpProvider(final Supplier<String> acpProvider) {
+        this.acpProvider = acpProvider;
+    }
+
+    void acpControlState(final Supplier<Map<String, Object>> state) {
+        acpControlState = state;
+    }
+
+    private WebEventDto acpControlsEvent() {
+        final var data = acpControlState == null ? null : acpControlState.get();
+        return data == null ? null : new WebEventDto("acp-controls", sessionId, null, null, null, data);
+    }
+
+    WebEventDto acpUsage(final String provider) {
+        eventLock.lock();
+        try {
+            return acpUsage != null && provider.equals(acpUsage.data().get("acpProvider")) ? acpUsage : null;
+        } finally {
+            eventLock.unlock();
+        }
+    }
+
     /** Seeds ordering at attachment only, before live routing. Client replay must never call this. */
     public void restoreSubagentInvocations(final List<AgentEvent.SubagentInvocationChanged> events) {
         for (final var event : events) {
@@ -112,14 +143,32 @@ public class WebShellFrontend implements ShellFrontend {
     }
 
     @Override
-    public synchronized void onEvent(final AgentEvent event) {
+    public void onEvent(final AgentEvent event) {
+        eventLock.lock();
+        try {
+            onEventLocked(event);
+        } finally {
+            eventLock.unlock();
+        }
+    }
+
+    private void onEventLocked(final AgentEvent event) {
         if (disposed || !subagentLifecycle.accept(event)) {
+            return;
+        }
+        if (event instanceof AgentEvent.AcpControlsChanged) {
+            if (acpUsage != null
+                    && !Objects.equals(acpProvider.get(), acpUsage.data().get("acpProvider"))) {
+                acpUsage = null;
+            }
+            publishAcpControls();
             return;
         }
         if (event instanceof AgentEvent.Pause pause) {
             publishPause(pause);
             return;
         }
+
         switch (event) {
             case AgentEvent.SubagentStarted started -> activeChildren.add(started.subagentId());
             case AgentEvent.SubagentInvocationChanged changed -> {
@@ -146,6 +195,14 @@ public class WebShellFrontend implements ShellFrontend {
                 || event instanceof AgentEvent.ToolFilesChanged) {
             // Live display only: never fold private diagnostics or file content into a transcript.
             broker.pushAgentEvent(sessionId, event);
+            return;
+        }
+        final var provider = acpProvider.get();
+        if (provider != null
+                && event instanceof AgentEvent.UsageUpdated usage
+                && usage.subagentId() == null
+                && usage.model() != null) {
+            // A parked native quota fetch can complete after the switch to ACP.
             return;
         }
         transcript.onEvent(event);
@@ -179,6 +236,23 @@ public class WebShellFrontend implements ShellFrontend {
                                     integrated.text(),
                                     data))
                             + AGENT_END);
+        } else if (event.subagentId() == null
+                && (event instanceof AgentEvent.UsageUpdated || event instanceof AgentEvent.TextDelta)
+                && provider != null) {
+            final var dto = WebEventDto.of(event);
+            final var data = new LinkedHashMap<String, Object>(dto.data() == null ? Map.of() : dto.data());
+            if (event instanceof AgentEvent.UsageUpdated) {
+                data.put("acpProvider", provider);
+            } else {
+                data.put(
+                        "speakerLabel",
+                        speakerLabels == null ? provider + " [ACP]" : transcript.feedbackLabel(null, false, null));
+            }
+            final var acpEvent = new WebEventDto(dto.type(), sessionId, null, null, dto.message(), data);
+            if (event instanceof AgentEvent.UsageUpdated) {
+                acpUsage = acpEvent;
+            }
+            broker.pushAgentEvent(sessionId, acpEvent);
         } else if (event instanceof AgentEvent.SubagentInvocationChanged
                 || event instanceof AgentEvent.SubagentCompleted
                 || event instanceof AgentEvent.SubagentStarted) {
@@ -189,13 +263,25 @@ public class WebShellFrontend implements ShellFrontend {
         }
     }
 
-    synchronized void onChildWaitEvent(final AgentEvent event) {
-        if (!disposed && activeChildren.contains(event.subagentId())) {
-            if (event instanceof AgentEvent.Pause pause) {
-                publishPause(pause);
-            } else {
-                clearWait(event.subagentId());
+    private void publishAcpControls() {
+        final var controls = acpControlsEvent();
+        if (controls != null) {
+            broker.pushAgentEvent(sessionId, controls);
+        }
+    }
+
+    void onChildWaitEvent(final AgentEvent event) {
+        eventLock.lock();
+        try {
+            if (!disposed && activeChildren.contains(event.subagentId())) {
+                if (event instanceof AgentEvent.Pause pause) {
+                    publishPause(pause);
+                } else {
+                    clearWait(event.subagentId());
+                }
             }
+        } finally {
+            eventLock.unlock();
         }
     }
 
@@ -211,35 +297,62 @@ public class WebShellFrontend implements ShellFrontend {
         broker.pushAgentEvent(sessionId, dto);
     }
 
-    synchronized void subscribe(final SseBroker.SseSubscription subscription) {
-        broker.subscribe(sessionId, subscription);
-        // Enqueue under the same lock as live updates so an old wait cannot follow a live CLEAR.
-        waits.values().forEach(wait -> subscription.push(broker.agentFrame(wait.event())));
-    }
-
-    synchronized boolean hasActiveChildren() {
-        return !activeChildren.isEmpty();
-    }
-
-    synchronized String waitMessage() {
-        // Prefer admission/backoff over response latency, including when a child is queued.
-        var wait = waits.get(null);
-        for (final var candidate : waits.values()) {
-            if (wait == null || (wait.kind() == Kind.RESPONSE && candidate.kind() != Kind.RESPONSE)) {
-                wait = candidate;
+    void subscribe(final SseBroker.SseSubscription subscription) {
+        eventLock.lock();
+        try {
+            broker.subscribe(sessionId, subscription);
+            final var controls = acpControlsEvent();
+            if (controls != null) {
+                // Read the current controls after registering, in the same order as live updates.
+                subscription.push(broker.agentFrame(controls));
+                subscription.push(broker.agentFrame(
+                        new WebEventDto("status", sessionId, null, null, null, Map.of("busy", turnRunning))));
             }
+            if (acpUsage != null
+                    && Objects.equals(acpProvider.get(), acpUsage.data().get("acpProvider"))) {
+                // Close the gap between taking the snapshot and registering for live peer updates.
+                subscription.push(broker.agentFrame(acpUsage));
+            }
+            // Enqueue under the same lock as live updates so an old wait cannot follow a live CLEAR.
+            waits.values().forEach(wait -> subscription.push(broker.agentFrame(wait.event())));
+        } finally {
+            eventLock.unlock();
         }
-        if (wait == null) {
-            return null;
+    }
+
+    boolean hasActiveChildren() {
+        eventLock.lock();
+        try {
+            return !activeChildren.isEmpty();
+        } finally {
+            eventLock.unlock();
         }
-        // Never expose provider diagnostics, child names, prompts or tool arguments in the activity feed.
-        return switch (wait.kind()) {
-            case ADMISSION -> "Waiting for a provider slot";
-            case RESPONSE -> "Waiting for provider response";
-            case RETRY -> "Waiting to retry";
-            case THROTTLE -> "Waiting for provider rate limit";
-            case CLEAR, LIMIT -> throw new IllegalStateException("Not a live wait: " + wait.kind());
-        };
+    }
+
+    String waitMessage() {
+        eventLock.lock();
+        try {
+            // Prefer admission/backoff over response latency, including when a child is queued.
+            var wait = waits.get(null);
+            for (final var candidate : waits.values()) {
+                if (wait == null || (wait.kind() == Kind.RESPONSE && candidate.kind() != Kind.RESPONSE)) {
+                    wait = candidate;
+                }
+            }
+            if (wait == null) {
+                return null;
+            }
+            // Never expose provider diagnostics, child names, prompts or tool arguments in the activity feed.
+            return switch (wait.kind()) {
+                case ADMISSION -> "Waiting for a provider slot";
+                case RESPONSE -> "Waiting for provider response";
+                case RETRY -> "Waiting to retry";
+                case THROTTLE -> "Waiting for provider rate limit";
+                case CLEAR, LIMIT -> throw new IllegalStateException("Not a live wait: " + wait.kind());
+            };
+        } finally {
+            eventLock.unlock();
+        }
     }
 
     private void finishChild(final String childId) {
@@ -262,17 +375,27 @@ public class WebShellFrontend implements ShellFrontend {
         }
     }
 
-    synchronized void clearWaits() {
-        // ArrayList (rather than List.copyOf) permits the null key of the main turn.
-        new ArrayList<>(waits.keySet()).forEach(this::clearWait);
+    void clearWaits() {
+        eventLock.lock();
+        try {
+            // ArrayList (rather than List.copyOf) permits the null key of the main turn.
+            new ArrayList<>(waits.keySet()).forEach(this::clearWait);
+        } finally {
+            eventLock.unlock();
+        }
     }
 
     @Override
-    public synchronized void disposeSession(final String id) {
-        if (sessionId.equals(id) && !disposed) {
-            disposed = true;
-            clearWaits();
-            activeChildren.clear();
+    public void disposeSession(final String id) {
+        eventLock.lock();
+        try {
+            if (sessionId.equals(id) && !disposed) {
+                disposed = true;
+                clearWaits();
+                activeChildren.clear();
+            }
+        } finally {
+            eventLock.unlock();
         }
     }
 
@@ -294,15 +417,35 @@ public class WebShellFrontend implements ShellFrontend {
      */
     @Override
     public void beginTurn() {
-        broadcastStatus("working", Boolean.TRUE);
+        eventLock.lock();
+        try {
+            if (!disposed) {
+                turnRunning = true;
+                broker.pushAgentEvent(
+                        sessionId, new WebEventDto("status", sessionId, null, null, "working", Map.of("busy", true)));
+            }
+        } finally {
+            eventLock.unlock();
+        }
     }
 
     /** Turn end: reset the busy flag so the status bar returns to "ready" (also covers resume/cancel). */
     @Override
-    public synchronized void endTurn() {
-        if (!disposed) {
-            clearWait(null);
-            broadcastStatus("ready", Boolean.FALSE);
+    public void endTurn() {
+        eventLock.lock();
+        try {
+            if (!disposed) {
+                turnRunning = false;
+                clearWait(null);
+                // available_commands_update can arrive as part of the turn without an option change.
+                if (acpProvider.get() != null) {
+                    publishAcpControls();
+                }
+                broker.pushAgentEvent(
+                        sessionId, new WebEventDto("status", sessionId, null, null, "ready", Map.of("busy", false)));
+            }
+        } finally {
+            eventLock.unlock();
         }
     }
 
@@ -340,17 +483,15 @@ public class WebShellFrontend implements ShellFrontend {
 
     @Override
     public void notice(final AgentEvent.Notice.Level level, final String message) {
+        final var data = new LinkedHashMap<String, Object>();
+        data.put("level", level == null ? "INFO" : level.name());
+        final var provider = acpProvider.get();
+        if (provider != null) {
+            data.put("acpProvider", provider);
+        }
         broker.broadcast(
                 sessionId,
-                AGENT_EVENT
-                        + json(new WebEventDto(
-                                "notice",
-                                sessionId,
-                                null,
-                                null,
-                                message,
-                                Map.of("level", level == null ? "INFO" : level.name())))
-                        + AGENT_END);
+                AGENT_EVENT + json(new WebEventDto("notice", sessionId, null, null, message, data)) + AGENT_END);
     }
 
     @Override

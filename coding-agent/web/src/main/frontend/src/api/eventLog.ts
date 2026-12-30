@@ -543,7 +543,7 @@ export function eventsToBlocks(events: WebEvent[], idFor?: (event: WebEvent, kin
       // /btw answers live in the status bar pill + modal (folded from the same log by foldStatus),
       // never in the transcript stream - the side conversation must not pollute the main thread.
       // Deliberately no-op: the event carries no transcript block.
-    } else if (childTranscript && ev.type === 'notice') {
+    } else if (ev.type === 'notice' && (childTranscript || typeof ev.data?.acpProvider === 'string')) {
       settle();
       blocks.push({ id: idFor(ev, 'notice'), kind: 'notice', content: ev.message ?? '' });
     } else if (ev.type === 'error') {
