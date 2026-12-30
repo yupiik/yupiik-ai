@@ -113,7 +113,13 @@ describe('viewport shell', () => {
           };
           const output = document.createElement('pre'); output.id = 'layout-result'; output.textContent = JSON.stringify(result); document.body.append(output);
         </script></body></html>`);
-      const output = execFileSync(chrome, ['--headless', '--no-sandbox', '--disable-gpu', '--no-first-run', `--user-data-dir=${join(directory, 'profile')}`, `--window-size=${size}`, '--dump-dom', `file://${page}`], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
+      // The fixture is self-contained and writes its result synchronously, before the load event.
+      const output = execFileSync(chrome, [
+        '--headless', '--no-sandbox', '--disable-gpu', '--no-first-run',
+        '--disable-background-networking', '--disable-component-update',
+        `--user-data-dir=${join(directory, 'profile')}`, `--window-size=${size}`,
+        '--timeout=10000', '--dump-dom', `file://${page}`,
+      ], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] });
       const result = JSON.parse(output.match(/<pre id="layout-result">(.*?)<\/pre>/)![1]);
       expect(result).toEqual({ labelTypographyMatches: true, labelColorsMatch: true, documentFits: true, shellFits: true, paneScrolls: true, sidebarScrolls: true, tabsScroll: true, composerVisible: true, menuNotClipped: true });
     } finally {
