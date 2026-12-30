@@ -111,7 +111,8 @@ class EmbeddedGitProxyTest {
 
     @Test
     void realReadDiscoveryAndPostStreamOnlyControllerHeadersToExactApprovedPath() throws Exception {
-        try (final var host = new Host(false, 65536, Duration.ofSeconds(5))) {
+        // The client can finish reading discovery before the proxy releases its permit.
+        try (final var host = new Host(false, 65536, Duration.ofSeconds(5), 2)) {
             assertEquals(
                     200,
                     host.send("GET", "/info/refs?service=git-upload-pack", "").statusCode());
