@@ -9360,6 +9360,7 @@ class AgentLoopTest {
         void cancelToolAbortsOnlyTheRunningCallAndTheTurnContinues() throws Exception {
             final var config = baseline;
             final var started = new CountDownLatch(1);
+            final var runningContext = new AtomicReference<ToolContext>();
             final var executions = new AtomicInteger();
             final var seenCancelled = new AtomicBoolean();
             final var registry = new ToolRegistry(null) {
@@ -9394,8 +9395,11 @@ class AgentLoopTest {
                         @Override
                         public ToolResult execute(final Map<String, Object> args, final ToolContext context) {
                             executions.incrementAndGet();
+                            runningContext.set(context);
                             started.countDown();
-                            while (!context.isCallCancelled() && !context.isCancelled()) {
+                            while (!context.isCallCancelled()
+                                    && !context.isCancelled()
+                                    && !Thread.currentThread().isInterrupted()) {
                                 LockSupport.parkNanos(1_000_000);
                             }
                             seenCancelled.set(context.isCallCancelled());
@@ -9471,15 +9475,21 @@ class AgentLoopTest {
                     throw new RuntimeException(t);
                 }
             });
-            assertTrue(started.await(5, TimeUnit.SECONDS), "the tool must start");
-            assertTrue(loop.isToolRunning(1), "the running tool must be registered under ordinal 1");
-            loop.cancelTool(1); // the TUI Esc path
-            future.join(10_000);
-            assertFalse(future.isAlive(), "the turn must complete after the per-tool cancel");
-            assertEquals(1, executions.get(), "the tool must run exactly once");
-            assertTrue(seenCancelled.get(), "the abort must come from the per-call probe, not the turn");
-            assertTrue(chatCalls.get() >= 2, "the turn must keep going (round 2 sees the cancelled result)");
-            assertFalse(loop.isToolRunning(1), "the finished call must be unregistered");
+            try {
+                assertTrue(started.await(5, TimeUnit.SECONDS), "the tool must start");
+                final var ordinal = runningContext.get().ordinal();
+                assertTrue(ordinal > 0, "the running tool must have a valid card ordinal");
+                assertTrue(loop.isToolRunning(ordinal), "the running tool must be registered under its ordinal");
+                loop.cancelTool(ordinal); // the TUI Esc path
+                future.join(10_000);
+                assertFalse(future.isAlive(), "the turn must complete after the per-tool cancel");
+                assertEquals(1, executions.get(), "the tool must run exactly once");
+                assertTrue(seenCancelled.get(), "the abort must come from the per-call probe, not the turn");
+                assertTrue(chatCalls.get() >= 2, "the turn must keep going (round 2 sees the cancelled result)");
+                assertFalse(loop.isToolRunning(ordinal), "the finished call must be unregistered");
+            } finally {
+                future.interrupt();
+            }
         }
         /**
          * A turn always carries a real cancellation probe: a caller with no interrupt flag passes
