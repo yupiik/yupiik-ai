@@ -60,7 +60,7 @@ class InspectCommandsTest {
     class DisabledSkills {
         @Test
         void skillInspectionAndCompletionHonorTheDisabledSetting(@Fusion final CodingAgentConfiguration config) {
-            final var registry = new SlashRegistry(List.of(new InspectCommands(null, null, null, null, config)));
+            final var registry = new SlashRegistry(List.of(new SkillCommands(null, config)));
             final var env = new ShellEnv(null, null, new ShellSession().sessionId("s1"), null);
             for (final var input : List.of("/skill", "/skill review")) {
                 assertEquals(

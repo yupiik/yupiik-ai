@@ -15,6 +15,7 @@
  */
 package io.yupiik.ia.agent.core.shell.slash;
 
+import io.yupiik.ia.agent.core.acp.AcpControls;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -56,6 +57,22 @@ public interface ArgCompletion {
     interface Env {
         default SkillScope skillScope() {
             return null;
+        }
+
+        default Path workdir() {
+            return null;
+        }
+
+        default List<String> remoteCommands() {
+            return List.of();
+        }
+
+        default boolean acpSelected() {
+            return false;
+        }
+
+        default AcpControls acpControls() {
+            return AcpControls.empty();
         }
 
         default List<String> models() {

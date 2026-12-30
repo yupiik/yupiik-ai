@@ -95,6 +95,7 @@ import io.yupiik.ia.agent.core.shell.slash.ConfigCommands;
 import io.yupiik.ia.agent.core.shell.slash.InspectCommands;
 import io.yupiik.ia.agent.core.shell.slash.MaintainCommands;
 import io.yupiik.ia.agent.core.shell.slash.SessionCommands;
+import io.yupiik.ia.agent.core.shell.slash.SkillCommands;
 import io.yupiik.ia.agent.core.shell.slash.SlashRegistry;
 import io.yupiik.ia.agent.core.skills.DefaultSkillLoader;
 import io.yupiik.ia.agent.core.skills.FrontmatterParser;
@@ -610,12 +611,9 @@ class TuiCommandRenderTest {
                 new SessionCommands(sessionStore, agentSessionService),
                 configCommands,
                 new BtwSlashCommands(btwAnswerer),
-                new InspectCommands(
-                        agentSessionService,
-                        null,
-                        null,
-                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))),
-                        configuration),
+                new InspectCommands(agentSessionService),
+                new SkillCommands(
+                        new SkillLocator(List.of(new DefaultSkillLoader(new FrontmatterParser()))), configuration),
                 new MaintainCommands(agentSessionService, mcpManager, mavenKnowledgeService)));
         return new TuiCommand(
                 conf,

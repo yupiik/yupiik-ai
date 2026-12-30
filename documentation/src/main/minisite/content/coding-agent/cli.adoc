@@ -195,9 +195,9 @@ from the application.
 
 include::content/coding-agent/_partials/generated/slash-commands.adoc[]
 
-Use `/skill` to see the skill names and descriptions available to the active session.
-Use `/skill <name>` to read the full skill document, including its frontmatter.
-Both commands work in the CLI, TUI and web without starting a model turn.
+Use `/skill` to pick a skill available to the active session, or complete its name after `/skill ` in the TUI or web interface.
+Selecting a skill or entering `/skill <name>` previews the document without starting a model turn.
+With an ACP provider, confirm only if you want to include those instructions in your next ordinary prompt.
 
 The model catalog is cached per provider.
 Use `/model refresh=true` to bypass the current session provider's cached catalog and open the model picker with fresh results.
