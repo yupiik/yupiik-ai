@@ -23,6 +23,7 @@ import io.yupiik.ia.agent.core.acp.AcpContextBridge.Plan;
 import io.yupiik.ia.agent.core.acp.AcpContextBridge.State;
 import io.yupiik.ia.agent.core.acp.AcpContextBridge.Terminal;
 import io.yupiik.ia.agent.core.agent.AgentEvent;
+import io.yupiik.ia.agent.core.agent.ToolCallExecution;
 import io.yupiik.ia.agent.core.configuration.AcpClientConfiguration;
 import io.yupiik.ia.agent.core.llm.Message;
 import io.yupiik.ia.agent.core.llm.Usage;
@@ -55,7 +56,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -71,7 +71,6 @@ public final class AcpDelegate implements AutoCloseable {
     private static final String CANCEL = "Cancel";
     private static final String REVIEW = "Review";
     private static final long INTERACTION_MINUTES = 5;
-    private static final AtomicLong TOOL_ORDINAL = new AtomicLong();
 
     private final String clientId;
     private final String profile;
@@ -99,6 +98,10 @@ public final class AcpDelegate implements AutoCloseable {
         this.store = store;
         this.runtime = runtime;
         this.usage = new AcpUsage(runtime, () -> !isClosed() && runtime.acpDelegate() == this, this::quota);
+    }
+
+    public List<AcpProcessRegistry.McpTarget> mcpTargets() {
+        return isClosed() ? List.of() : registry.mcpTargets(clientId);
     }
 
     public Set<String> commands() {
@@ -1198,7 +1201,7 @@ public final class AcpDelegate implements AutoCloseable {
     }
 
     private static final class Tool {
-        private final long ordinal = TOOL_ORDINAL.incrementAndGet();
+        private final long ordinal = ToolCallExecution.nextToolCallOrdinal();
         private final Map<Path, FileMutation> diffs = new LinkedHashMap<>();
         private String title = "ACP tool";
         // Frontends index tools by (name, ordinal); later ACP titles are display-only.

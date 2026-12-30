@@ -105,6 +105,54 @@ class AcpMcpForwardingTest {
     }
 
     @Test
+    void wildcardForwardsCredentialsAndSkipsUnsupportedServers(@Fusion final JsonMapper mapper) throws Exception {
+        final var remote = new HashMap<String, Object>(HTTP);
+        remote.put("apiKey", SECRET);
+        remote.put("headers", List.of("X-Test=value=with=equals"));
+        final var local = new HashMap<String, Object>(STDIO);
+        local.put("env", List.of("API_KEY=" + SECRET));
+        try (final var fixture = fixture(
+                mapper,
+                "mcp-load",
+                List.of("*"),
+                servers(
+                        remote,
+                        local,
+                        Map.of("name", "disabled", "enabled", false),
+                        Map.of("name", "custom-dir", "enabled", true, "dir", ".")))) {
+            assertEquals(
+                    List.of(
+                            new AcpProcessRegistry.McpTarget("remote", "http"),
+                            new AcpProcessRegistry.McpTarget("local", "stdio")),
+                    fixture.registry.mcpTargets("peer"));
+            fixture.registry.acquire("first", "peer", root);
+            assertEquals(
+                    List.of(
+                            Map.of(
+                                    "type",
+                                    "http",
+                                    "name",
+                                    "remote",
+                                    "url",
+                                    URL,
+                                    "headers",
+                                    List.of(
+                                            Map.of("name", "Authorization", "value", "Bearer " + SECRET),
+                                            Map.of("name", "X-Test", "value", "value=with=equals"))),
+                            Map.of(
+                                    "name",
+                                    "local",
+                                    "command",
+                                    COMMAND,
+                                    "args",
+                                    STDIO.get("args"),
+                                    "env",
+                                    List.of(Map.of("name", "API_KEY", "value", SECRET)))),
+                    params(fixture, "session/new").get("mcpServers"));
+        }
+    }
+
+    @Test
     void neverSelectsServersWithoutOptIn(@Fusion final JsonMapper mapper) throws Exception {
         try (final var fixture = fixture(mapper, "mcp-load", List.of(), servers(STDIO, HTTP))) {
             fixture.registry.acquire("first", "peer", root);
@@ -147,8 +195,8 @@ class AcpMcpForwardingTest {
                                 "oauthServers",
                                 List.of(Map.of("name", "remote", "url", URL, "enabled", true))),
                         "OAuth"),
-                unsafeHttp("apiKey", SECRET, "apiKey"),
-                unsafeHttp("headers", List.of("Authorization=" + SECRET), "headers"),
+                Arguments.of(List.of("*", "remote"), servers(HTTP), "must be the only entry"),
+                unsafeHttp("headers", List.of("Authorization" + SECRET), "expected KEY=VALUE"),
                 unsafeHttp("url", "https://user:" + SECRET + "@example.invalid/mcp", "without user info"),
                 unsafeHttp("url", URL + "?key=" + SECRET, "without user info"),
                 unsafeHttp("url", URL + "#" + SECRET, "without user info"),
@@ -172,8 +220,8 @@ class AcpMcpForwardingTest {
                                 "enabled",
                                 true,
                                 "env",
-                                List.of("API_KEY=" + SECRET))),
-                        "env cannot be forwarded"));
+                                List.of("API_KEY" + SECRET))),
+                        "invalid MCP env entry"));
     }
 
     private static Arguments unsafeHttp(final String key, final Object value, final String reason) {

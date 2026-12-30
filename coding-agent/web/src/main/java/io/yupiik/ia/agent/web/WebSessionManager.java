@@ -73,6 +73,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
@@ -1038,11 +1039,19 @@ public class WebSessionManager implements AutoCloseable {
      * the replay to other tabs. The caller must enqueue its snapshot first.
      */
     public void subscribe(final String sessionId, final SseBroker.SseSubscription subscription) {
+        subscribeWithSnapshot(sessionId, subscription, _ -> {});
+    }
+
+    void subscribeWithSnapshot(
+            final String sessionId,
+            final SseBroker.SseSubscription subscription,
+            final Consumer<List<WebEventDto>> seedSnapshot) {
         final var session = sessions.get(sessionId);
         if (session == null) {
+            seedSnapshot.accept(List.of());
             broker.subscribe(sessionId, subscription);
         } else {
-            session.frontend().subscribe(subscription);
+            session.frontend().subscribe(subscription, seedSnapshot);
             if (session.selectionWarning != null) {
                 // Creation precedes navigation and the first subscription. A live broadcast would lose this.
                 subscription.push(broker.agentFrame(

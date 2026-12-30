@@ -10,7 +10,11 @@ const state = vi.hoisted(() => ({ activityAgents: undefined as ActivityAgent[] |
 const rpc = vi.hoisted(() => vi.fn(async (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
   if (method === 'session.input') { return { disposition: 'accepted' }; }
   if (method === 'session.todos') { return state.todos; }
-  if (method === 'session.metadata') { return { mode: 'plan', ...state.metadata, mcpServers: [{ name: 'Remote MCP', state: 'ENABLED', transport: 'http', url: 'https://mcp.example.test/api' }] }; }
+  if (method === 'session.metadata') {
+    return { mode: 'plan', ...state.metadata, mcpServers: state.metadata.acp
+      ? [{ name: 'Delegated MCP', state: 'DELEGATED', transport: 'http' }]
+      : [{ name: 'Remote MCP', state: 'ENABLED', transport: 'http', url: 'https://mcp.example.test/api' }] };
+  }
   if (method === 'session.queuedList') { return { prompts: state.queued }; }
   if (method === 'session.queuedCount') { return { count: state.queued.length }; }
   if (method === 'slash.complete') { return [{ label: 'Commands', replaceStart: 0, replaceEnd: String(params.text).length, items: ['/help', '/model'] }]; }
@@ -104,6 +108,11 @@ describe('mounted external-store chat integration', () => {
     expect(host.textContent).toContain('Probe contents');
     expect(host.textContent).not.toContain('▪ plan');
     expect(host.textContent).not.toContain('Remote MCP');
+    act(() => host.querySelector<HTMLButtonElement>('[title="Expand servers"]')!.click());
+    const servers = host.querySelector('[data-slot="mcp-server-panel"]')!;
+    const server = servers.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    expect(server.textContent).toContain('Delegated MCP');
+    expect(servers.querySelector('[data-slot="mcp-status-icon"]')?.getAttribute('class')).not.toContain('--yca-success');
     expect(host.textContent).not.toContain('parked-model');
     expect(host.textContent).toContain('in 842 · out 21');
     expect(host.textContent).toContain('Context: 300 (3%)');

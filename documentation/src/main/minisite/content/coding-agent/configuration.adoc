@@ -208,11 +208,17 @@ Native model, mode, permissions, memory and sandbox settings do not govern the p
 
 YCA does not forward MCP servers by default.
 To share selected definitions, set `"mcpServers": ["reference"]` on the ACP client and define `reference` in `yca.mcp.servers` in the same trusted global configuration.
+Use `"mcpServers": ["*"]` to share all eligible servers, including any you add later.
+The wildcard skips disabled, built-in and managed OAuth servers and servers with a custom working directory; malformed selected definitions still fail setup.
 Use enabled stdio servers with absolute executables or Streamable HTTP servers with a peer that advertises HTTP support.
 The agent starts its own connections, not a proxy through YCA's tool permissions.
 
+WARNING: Only select servers for an ACP agent you trust with their credentials. YCA sends configured stdio `env` values and HTTP `headers` to that agent, and maps an HTTP `apiKey` to a Bearer authorization header. A wildcard also grants access to credentials on future eligible servers.
+
 Do not put secrets in command arguments or URL paths: the peer receives them.
-Forwarding rejects project overrides, built-in servers, custom working directories, environment entries, headers, API keys, OAuth settings and URLs containing user information, queries or fragments.
+Forwarding rejects project overrides and URLs containing user information, queries or fragments.
+The TUI and Web session sidebars list delegated MCP servers, not their connection status; only the ACP agent knows whether it connected to them.
+The Web transcript restores up to 128 recent ACP tool cards when you reconnect to a live session, but does not save them to disk.
 YCA marks unavailable local controls with `Managed by <id> (ACP)`.
 
 Run `/acp config` to see the peer's advertised options or `/acp config <option>` to inspect one option.

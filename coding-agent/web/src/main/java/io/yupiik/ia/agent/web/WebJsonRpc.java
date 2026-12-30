@@ -602,6 +602,7 @@ public class WebJsonRpc {
         final var runtime = sessions.runtime(id);
         final var chatSettings = runtime.chatSettings();
         final var delegated = runtime.acpSelected();
+        final var delegate = exposedAcp(runtime) ? runtime.acpDelegate() : null;
         final var dir = runtime.workdir().toString();
         final var info = agentSessionService.permissionsInfo(runtime);
         final var model = delegated
@@ -619,7 +620,17 @@ public class WebJsonRpc {
                 delegated ? "" : lowerEnum(info.agentMode()),
                 delegated ? "" : lowerEnum(info.permissionMode()),
                 !delegated && runtime.sandbox().enabled(),
-                delegated ? List.of() : mcpStatus(),
+                delegated
+                        ? delegate == null
+                                ? List.of()
+                                : delegate.mcpTargets().stream()
+                                        .map(server -> new McpDto(
+                                                runtime.redactForDisplay(server.name(), id),
+                                                "DELEGATED",
+                                                server.transport(),
+                                                null))
+                                        .toList()
+                        : mcpStatus(),
                 delegated ? List.of() : modelsOf(chatClient, chatSettings),
                 interactiveProviderIds(),
                 delegated,

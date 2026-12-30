@@ -110,7 +110,10 @@ public class WebCommand implements Runnable, AutoCloseable {
                 final var endpoints = new ArrayList<Endpoint>(List.of(
                         new JsonRpcEndpoint(jsonRpc, mapper, "/api/rpc", true),
                         new SseExchangeHandler(
-                                broker, sessionManager::snapshotFor, conf.windowBlocks(), sessionManager::subscribe),
+                                broker,
+                                sessionManager::snapshotFor,
+                                conf.windowBlocks(),
+                                sessionManager::subscribeWithSnapshot),
                         new StaticAssetsExchangeHandler(conf.host())));
                 customization.ifPresent(it -> endpoints.addAll(it.endpoints()));
                 // when access logging is enabled the logger becomes the single dispatcher in front of the

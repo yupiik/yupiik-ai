@@ -44,7 +44,8 @@ public record AcpClientConfiguration(
                 defaultValue = "java.util.List.of()",
                 documentation = "Exact names from `yca.mcp.servers` to forward to this ACP client on session setup. "
                         + "None by default. Set only in trusted configuration, with no project ACP client or MCP overrides. "
-                        + "Only enabled, credential-free stdio and Streamable HTTP definitions are supported.")
+                        + "A single `*` includes all eligible servers, including future ones. "
+                        + "The ACP agent receives any configured stdio environment or HTTP credentials.")
         List<String> mcpServers) {
     public AcpClientConfiguration {
         environment = environment == null ? new SandboxEnvironmentConfiguration(List.of(), Map.of()) : environment;

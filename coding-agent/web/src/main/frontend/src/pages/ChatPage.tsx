@@ -1697,7 +1697,7 @@ function Sidebar({
           </div>
         </div>
       )}
-      {!sidebar.acp && sidebar.mcpServers && sidebar.mcpServers.length > 0 && (
+      {sidebar.mcpServers && sidebar.mcpServers.length > 0 && (
         <div>
           <button
             onClick={onToggleServers}

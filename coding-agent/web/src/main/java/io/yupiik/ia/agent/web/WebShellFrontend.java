@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -44,6 +45,7 @@ import java.util.function.Supplier;
  * them.
  */
 public class WebShellFrontend implements ShellFrontend {
+    private static final int ACP_TOOL_HISTORY_LIMIT = 128;
     private final String sessionId;
     private final SseBroker broker;
     private final ConversationTranscript transcript;
@@ -56,6 +58,8 @@ public class WebShellFrontend implements ShellFrontend {
     private boolean turnRunning;
     // Guarded by eventLock, like live event publication and subscription registration/replay.
     private WebEventDto acpUsage;
+    // Display-only ACP calls, in start order. No diagnostics, raw ACP payloads or file contents.
+    private final Map<Long, AcpToolCall> acpTools = new LinkedHashMap<>();
     private final SubagentLifecycle subagentLifecycle = new SubagentLifecycle();
     // Guarded by eventLock.
     // A null key is the main turn; each child can independently start and clear a wait.
@@ -190,6 +194,38 @@ public class WebShellFrontend implements ShellFrontend {
                 // Other progress events do not end a wait; RETRY/THROTTLE may outlast their planned delays.
             }
         }
+        final var provider = acpProvider.get();
+        if (provider != null && event.subagentId() == null) {
+            switch (event) {
+                case AgentEvent.ToolStarted started -> {
+                    transcript.onEvent(started);
+                    final var dto = acpToolEvent(started, provider);
+                    acpTools.put(started.ordinal(), new AcpToolCall(dto, null));
+                    if (acpTools.size() > ACP_TOOL_HISTORY_LIMIT) {
+                        final var oldest = acpTools.keySet().iterator();
+                        oldest.next();
+                        oldest.remove();
+                    }
+                    broker.pushAgentEvent(sessionId, dto);
+                    return;
+                }
+                case AgentEvent.ToolFinished finished -> {
+                    transcript.onEvent(finished);
+                    final var dto = acpToolEvent(finished, provider);
+                    // A late finish of an evicted call still goes to live tabs, but cannot reinsert it.
+                    acpTools.computeIfPresent(finished.ordinal(), (_, tool) -> new AcpToolCall(tool.start(), dto));
+                    broker.pushAgentEvent(sessionId, dto);
+                    return;
+                }
+                case AgentEvent.ToolFilesChanged changed -> {
+                    broker.pushAgentEvent(sessionId, acpToolEvent(changed, provider));
+                    return;
+                }
+                default -> {
+                    // Other events follow the normal event routing below.
+                }
+            }
+        }
         if (event instanceof AgentEvent.TitleChanged
                 || event instanceof AgentEvent.ToolDiagnostic
                 || event instanceof AgentEvent.ToolFilesChanged) {
@@ -197,7 +233,6 @@ public class WebShellFrontend implements ShellFrontend {
             broker.pushAgentEvent(sessionId, event);
             return;
         }
-        final var provider = acpProvider.get();
         if (provider != null
                 && event instanceof AgentEvent.UsageUpdated usage
                 && usage.subagentId() == null
@@ -263,6 +298,13 @@ public class WebShellFrontend implements ShellFrontend {
         }
     }
 
+    private WebEventDto acpToolEvent(final AgentEvent event, final String provider) {
+        final var dto = broker.agentEvent(sessionId, event);
+        final var data = new LinkedHashMap<>(dto.data());
+        data.put("acpProvider", provider);
+        return new WebEventDto(dto.type(), dto.sessionId(), null, null, dto.message(), data);
+    }
+
     private void publishAcpControls() {
         final var controls = acpControlsEvent();
         if (controls != null) {
@@ -297,9 +339,19 @@ public class WebShellFrontend implements ShellFrontend {
         broker.pushAgentEvent(sessionId, dto);
     }
 
-    void subscribe(final SseBroker.SseSubscription subscription) {
+    void subscribe(final SseBroker.SseSubscription subscription, final Consumer<List<WebEventDto>> seedSnapshot) {
         eventLock.lock();
         try {
+            // Seed and register under the event publication lock: a finish is either in the
+            // snapshot or delivered live, including when its start is in the snapshot.
+            final var tools = new ArrayList<WebEventDto>(acpTools.size() * 2);
+            for (final var tool : acpTools.values()) {
+                tools.add(tool.start());
+                if (tool.finish() != null) {
+                    tools.add(tool.finish());
+                }
+            }
+            seedSnapshot.accept(tools);
             broker.subscribe(sessionId, subscription);
             final var controls = acpControlsEvent();
             if (controls != null) {
@@ -391,6 +443,7 @@ public class WebShellFrontend implements ShellFrontend {
         try {
             if (sessionId.equals(id) && !disposed) {
                 disposed = true;
+                acpTools.clear();
                 clearWaits();
                 activeChildren.clear();
             }
@@ -400,6 +453,8 @@ public class WebShellFrontend implements ShellFrontend {
     }
 
     private record LiveWait(Kind kind, WebEventDto event) {}
+
+    private record AcpToolCall(WebEventDto start, WebEventDto finish) {}
 
     private static final String AGENT_EVENT = "event: agent\ndata: ";
     private static final String AGENT_END = "\n\n";
@@ -570,7 +625,13 @@ public class WebShellFrontend implements ShellFrontend {
 
     @Override
     public void clear() {
-        command("clear", Map.of());
+        eventLock.lock();
+        try {
+            acpTools.clear();
+            command("clear", Map.of());
+        } finally {
+            eventLock.unlock();
+        }
     }
 
     private String json(final WebEventDto dto) {

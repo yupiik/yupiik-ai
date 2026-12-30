@@ -46,6 +46,19 @@ public class AcpProcessRegistry implements AutoCloseable {
     private final Deadlines deadlines;
     private boolean closed;
 
+    /** Display-safe configuration, not a claim that the peer connected to the server. */
+    public List<McpTarget> mcpTargets(final String id) {
+        try {
+            return catalog.forwardedMcpServers(id).stream()
+                    .map(server -> new McpTarget(server.name(), server.url() == null ? "stdio" : "http"))
+                    .toList();
+        } catch (final AcpClient.Failure invalidConfiguration) {
+            return List.of(); // Session setup reports the configuration error.
+        }
+    }
+
+    public record McpTarget(String name, String transport) {}
+
     public AcpProcessRegistry(final AcpClients catalog, final JsonMapper json) {
         this(catalog, json, Path.of(System.getProperty("user.home")), new Deadlines(30_000, 5_000, 60_000));
     }

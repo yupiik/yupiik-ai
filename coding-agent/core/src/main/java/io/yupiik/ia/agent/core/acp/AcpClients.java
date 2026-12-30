@@ -16,6 +16,8 @@ package io.yupiik.ia.agent.core.acp;
 
 import static io.yupiik.ia.agent.core.wiring.LazyJsonConfigurationSource.PROJECT_ACP_FORWARDING_CONFLICT;
 
+import io.yupiik.ai.acp.protocol.Env;
+import io.yupiik.ai.acp.protocol.HttpHeader;
 import io.yupiik.ai.acp.protocol.McpServer;
 import io.yupiik.fusion.framework.api.configuration.Configuration;
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
@@ -145,14 +147,14 @@ public class AcpClients {
         return Optional.of(entry.configuration());
     }
 
-    /** Resolves only the explicit allowlist; never uses live MCP connections or credentials. */
+    /** Resolves trusted server definitions, including configured credentials, without opening native connections. */
     public List<McpServer> forwardedMcpServers(final String id) {
         final var entry = id == null ? null : clients.get(id);
         if (entry == null) {
             throw AcpClient.failure("ACP client is not configured");
         }
-        final var names = entry.configuration().mcpServers();
-        if (names.isEmpty()) {
+        final var selection = entry.configuration().mcpServers();
+        if (selection.isEmpty()) {
             return List.of();
         }
         if (projectForwardingConflict) {
@@ -161,6 +163,20 @@ public class AcpClients {
         if (mcp == null || !mcp.enabled()) {
             throw forwardingFailure(entry, "cannot be used while yca.mcp.enabled is false");
         }
+        final var definitions = mcp.servers() == null ? List.<McpServerConfiguration>of() : mcp.servers();
+        if (selection.contains("*") && selection.size() != 1) {
+            throw forwardingFailure(entry, "'*' must be the only entry");
+        }
+        final var names = selection.contains("*")
+                ? definitions.stream()
+                        .filter(server -> server != null
+                                && server.enabled()
+                                && !"yca".equals(server.name())
+                                && !oauthServer(server.name())
+                                && !present(server.dir()))
+                        .map(McpServerConfiguration::name)
+                        .toList()
+                : selection;
         final var seen = new HashSet<String>();
         final var servers = new ArrayList<McpServer>(names.size());
         for (var index = 0; index < names.size(); index++) {
@@ -172,21 +188,25 @@ public class AcpClients {
             if ("yca".equals(name)) {
                 throw forwardingFailure(entry, field + "the built-in MCP server cannot be forwarded");
             }
-            if (mcp.oauthServers() != null
-                    && mcp.oauthServers().stream().anyMatch(server -> server != null && name.equals(server.name()))) {
+            if (oauthServer(name)) {
                 throw forwardingFailure(entry, field + "OAuth servers cannot be forwarded");
             }
-            final var matches = mcp.servers() == null
-                    ? List.<McpServerConfiguration>of()
-                    : mcp.servers().stream()
-                            .filter(server -> server != null && name.equals(server.name()))
-                            .toList();
+            final var matches = definitions.stream()
+                    .filter(server -> server != null && name.equals(server.name()))
+                    .toList();
             if (matches.size() != 1) {
                 throw forwardingFailure(entry, field + "expected exactly one matching server in yca.mcp.servers");
             }
+
             servers.add(forwardingServer(entry, field, matches.getFirst()));
         }
         return List.copyOf(servers);
+    }
+
+    private boolean oauthServer(final String name) {
+        return name != null
+                && mcp.oauthServers() != null
+                && mcp.oauthServers().stream().anyMatch(server -> server != null && name.equals(server.name()));
     }
 
     private static McpServer forwardingServer(
@@ -194,20 +214,28 @@ public class AcpClients {
         if (!server.enabled()) {
             throw forwardingFailure(entry, field + "the MCP server is disabled");
         }
-        if (present(server.apiKey()) || nonempty(server.headers()) || nonempty(server.env())) {
-            throw forwardingFailure(entry, field + "MCP apiKey, headers and env cannot be forwarded");
-        }
         if (present(server.dir())) {
             throw forwardingFailure(entry, field + "a custom MCP dir cannot be represented in ACP v1");
         }
         if (present(server.url())) {
-            if (present(server.command()) || nonempty(server.args())) {
-                throw forwardingFailure(entry, field + "HTTP MCP must not also configure a command or args");
+            if (present(server.command()) || nonempty(server.args()) || nonempty(server.env())) {
+                throw forwardingFailure(entry, field + "HTTP MCP must not also configure a command, args or env");
             }
             if (!httpEndpoint(server.url())) {
                 throw forwardingFailure(entry, field + "expected an HTTP(S) URL without user info, query or fragment");
             }
-            return new McpServer("http", server.name(), null, null, null, server.url(), List.of());
+            final var headers = new ArrayList<HttpHeader>();
+            if (present(server.apiKey())) {
+                headers.add(new HttpHeader("Authorization", "Bearer " + server.apiKey()));
+            }
+            for (final var header : server.headers() == null ? List.<String>of() : server.headers()) {
+                final var pair = assignment(entry, field, "header", header);
+                headers.add(new HttpHeader(pair.name(), pair.value()));
+            }
+            return new McpServer("http", server.name(), null, null, null, server.url(), List.copyOf(headers));
+        }
+        if (present(server.apiKey()) || nonempty(server.headers())) {
+            throw forwardingFailure(entry, field + "stdio MCP must not configure apiKey or headers");
         }
         final var args = server.args() == null ? List.<String>of() : server.args();
         if (!present(server.command())
@@ -215,7 +243,24 @@ public class AcpClients {
                 || args.stream().anyMatch(arg -> arg == null || arg.contains("\0"))) {
             throw forwardingFailure(entry, field + "stdio MCP requires an absolute command and valid args");
         }
-        return McpServer.of(null, server.name(), server.command(), List.copyOf(args), List.of());
+        final var env = new ArrayList<Env>();
+        final var names = new HashSet<String>();
+        for (final var variable : server.env() == null ? List.<String>of() : server.env()) {
+            final var pair = assignment(entry, field, "env", variable);
+            if (!ENV_NAME.matcher(pair.name()).matches() || pair.value().contains("\0") || !names.add(pair.name())) {
+                throw forwardingFailure(entry, field + "invalid or duplicate MCP env entry");
+            }
+            env.add(pair);
+        }
+        return McpServer.of(null, server.name(), server.command(), List.copyOf(args), List.copyOf(env));
+    }
+
+    private static Env assignment(final Entry entry, final String field, final String kind, final String assignment) {
+        final var separator = assignment == null ? -1 : assignment.indexOf('=');
+        if (separator <= 0) {
+            throw forwardingFailure(entry, field + "invalid MCP " + kind + " entry (expected KEY=VALUE)");
+        }
+        return new Env(assignment.substring(0, separator), assignment.substring(separator + 1));
     }
 
     private static boolean httpEndpoint(final String value) {

@@ -316,6 +316,7 @@ public class LazyJsonConfigurationSource implements ConfigurationSource {
         // Even trusted flat/CLI opt-in must not resolve against a project-controlled peer or server.
         if (inNamespace(prefix, "acp.clients")
                 || inNamespace(prefix, "mcp.servers")
+                || inNamespace(prefix, "mcp.oauthServers")
                 || inNamespace(prefix, "mcp.enabled")) {
             return true;
         }

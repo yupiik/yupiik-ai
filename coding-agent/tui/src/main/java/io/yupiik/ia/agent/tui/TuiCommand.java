@@ -63,6 +63,7 @@ import io.yupiik.fusion.framework.build.api.configuration.Property;
 import io.yupiik.fusion.framework.build.api.configuration.RootConfiguration;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.core.acp.AcpControls;
+import io.yupiik.ia.agent.core.acp.AcpProcessRegistry.McpTarget;
 import io.yupiik.ia.agent.core.agent.AgentEvent;
 import io.yupiik.ia.agent.core.agent.AgentProvider;
 import io.yupiik.ia.agent.core.agent.SubagentRegistry;
@@ -5609,6 +5610,17 @@ public class TuiCommand implements Runnable {
             details.add("cached     " + cached);
         }
         details.forEach(line -> lines.add(Line.from(Span.raw(line))));
+        final var delegate = state.runtime().acpDelegate();
+        final var servers = delegate == null ? List.<McpTarget>of() : delegate.mcpTargets();
+        if (!servers.isEmpty()) {
+            lines.add(Line.from(Span.raw("MCP servers (ACP)")));
+            for (final var server : servers) {
+                lines.add(Line.from(Span.raw(ellipsize(
+                        state.runtime().redactForDisplay(server.name(), state.sessionId) + " (" + server.transport()
+                                + ")",
+                        inner.width()))));
+            }
+        }
         frame.renderWidget(
                 Paragraph.builder()
                         .text(Text.from(lines.toArray(Line[]::new)))

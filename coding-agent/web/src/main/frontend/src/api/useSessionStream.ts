@@ -77,8 +77,23 @@ export type SessionStatus = {
   btw?: { id?: number; running?: boolean; question: string; answer?: string; error?: string; retryable?: boolean };
 };
 
+/** ACP ordinals identify calls across turns; native replay ordinals are a separate namespace. */
+export function acpToolKey(ev: WebEvent): string | undefined {
+  const provider = ev.data?.acpProvider;
+  const ordinal = ev.data?.ordinal;
+  if (ev.type.startsWith('tool-') && !ev.subagentId && typeof provider === 'string'
+    && typeof ordinal === 'number' && ordinal > 0) {
+    return JSON.stringify([ev.sessionId, provider, ordinal]);
+  }
+  return undefined;
+}
+
 /** Stable identity of an event, used to merge (not replace) live events with the snapshot. */
 export function eventKey(ev: WebEvent): string {
+  const acpTool = acpToolKey(ev);
+  if (acpTool !== undefined) {
+    return JSON.stringify([ev.type, acpTool]);
+  }
   if (ev.type === 'user' && typeof ev.data?.startedAt === 'number') {
     return JSON.stringify([ev.type, ev.sessionId, ev.subagentId, ev.message, ev.data.startedAt]);
   }
@@ -392,6 +407,7 @@ export function useSessionStream(sessionId: string | undefined) {
         try {
           const snap = JSON.parse((ev as MessageEvent).data) as {
             events?: WebEvent[];
+            acpToolEvents?: WebEvent[];
             total?: number;
             snapshotError?: string;
           };
@@ -416,6 +432,10 @@ export function useSessionStream(sessionId: string | undefined) {
           // merge history into the live log: NEVER replace, otherwise a reconnect during a
           // turn drops everything streamed in memory and the pane "refreshes" and loses content.
           mergeSnapshot(snap.events ?? []);
+          // ACP tool calls are display-only and do not consume the persisted pagination cursor.
+          if (Array.isArray(snap.acpToolEvents)) {
+            mergeSnapshot(snap.acpToolEvents);
+          }
           // the snapshot is tail-first (bounded by the configured window): record the full replayed
           // event count so the client knows how much older history session.loadEarlier can still fetch.
           // loadedEventsRef is cumulative and NOT reset here on a reconnect (the log is append-only
@@ -426,7 +446,9 @@ export function useSessionStream(sessionId: string | undefined) {
             loadedEventsRef.current = snap.events.length;
           }
           lastEventAt = Date.now();
-          if (snap.events && snap.events.length > 0) deliveredContent = true;
+          if (snap.events?.length || snap.acpToolEvents?.length) {
+            deliveredContent = true;
+          }
           // the persisted history has been delivered and seeded - the loader can clear and chat
           // unlocks. Flips true even for an empty session (the server still sends {events:[]}),
           // so an empty/fresh session never shows an infinite loader.
