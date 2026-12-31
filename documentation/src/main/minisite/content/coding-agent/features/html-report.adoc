@@ -1,0 +1,89 @@
+= Generate an HTML report
+:minisite-breadcrumb: Home[../index.html] > Tools[../tools.html] > HTML reports
+:minisite-nav-prev-link: ../tools.html
+:minisite-nav-prev-label: Tools
+
+Use `do_html_report` to turn ordered data into a self-contained HTML file, or use the same Java renderer in a build without running YCA.
+
+== Ask YCA to write a report
+
+Ask the agent to compare two environments, for example:
+
+[source,text]
+----
+Use do_html_report to write deployment.html.
+Show the number of failed checks in Test (2) and Prod (0).
+Include a table of Test services: api took 10 ms and web took 2 ms.
+----
+
+The tool creates or overwrites a `.html` file using the same file writer as `write_file`.
+It takes a destination `path` plus the report's `title` and ordered `items`:
+
+[source,json]
+----
+{
+  "path": "deployment.html",
+  "title": "Deployment",
+  "items": [
+    ["heading", "Test"],
+    ["kpis", ["Failed", "2"]],
+    ["text", "Check service latency."],
+    ["table", ["Service", "ms"], ["api", "10"], ["web", "2"]],
+    ["heading", "Prod"],
+    ["kpis", ["Failed", "0"]]
+  ]
+}
+----
+
+Open `deployment.html` in a browser and check that the table appears between the Test and Prod headings.
+The two Failed values are independent because each item is rendered in sequence.
+
+Repeat any item as needed.
+Use strings for headings, paragraphs, KPI labels and values, column headers and cells, including numbers and identifiers with leading zeros.
+Each KPI needs a label and a value, and each table row needs as many cells as the header.
+Text is escaped, not interpreted as HTML.
+
+To hide the tool from the model, add `do_html_report` to `tools.builtin.disabledTools` in your xref:../configuration.adoc[configuration].
+
+== Render the same data in a Java application
+
+Add the `html-report` library to your Maven project using the version of Yupiik AI you consume:
+
+[source,xml]
+----
+<dependency>
+  <groupId>io.yupiik.ai</groupId>
+  <artifactId>html-report</artifactId>
+  <version>${yupiik-ai.version}</version>
+</dependency>
+----
+
+The library has no dependency on the coding agent core.
+The destination belongs to the caller, so `HtmlReport` contains only `title` and `items`.
+Save this class as `Deployment.java` and run its `main` method with the dependency on your classpath:
+
+[source,java]
+----
+import io.yupiik.ia.agent.report.HtmlReport;
+import io.yupiik.ia.agent.report.HtmlReportRenderer;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+public class Deployment {
+    public static void main(final String[] args) throws IOException {
+        final var report = new HtmlReport("Deployment", List.of(
+                List.of("heading", "Test"),
+                List.of("kpis", List.of("Failed", "2")),
+                List.of("text", "Check service latency."),
+                List.of("table", List.of("Service", "ms"), List.of("api", "10"), List.of("web", "2")),
+                List.of("heading", "Prod"),
+                List.of("kpis", List.of("Failed", "0"))));
+        Files.writeString(Path.of("deployment.html"), new HtmlReportRenderer().render(report));
+    }
+}
+----
+
+In a Fusion application, inject `HtmlReportRenderer` instead of constructing it.
+To read a report from JSON, omit `path` from the tool example and use `jsonMapper.fromString(HtmlReport.class, json)` with your Fusion `JsonMapper`.
