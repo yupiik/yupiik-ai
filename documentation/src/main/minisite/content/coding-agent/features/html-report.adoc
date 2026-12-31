@@ -17,7 +17,8 @@ Include a table of Test services: api took 10 ms and web took 2 ms.
 ----
 
 The tool creates or overwrites a `.html` file using the same file writer as `write_file`.
-It takes a destination `path` plus the report's `title` and ordered `items`:
+Provide a destination `path` and ordered `items`.
+The optional `title` defaults to `Report` if omitted or blank.
 
 [source,json]
 ----

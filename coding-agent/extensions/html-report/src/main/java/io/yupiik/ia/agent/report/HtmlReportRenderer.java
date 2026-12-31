@@ -84,9 +84,10 @@ public class HtmlReportRenderer {
      * @throws IllegalArgumentException if the report or an item does not match the report format
      */
     public String render(final HtmlReport report) {
-        if (report == null || report.title() == null || report.items() == null) {
-            throw new IllegalArgumentException("Expected a report with a string title and an items array");
+        if (report == null || report.items() == null) {
+            throw new IllegalArgumentException("Expected a report with an items array");
         }
+        final var title = report.title() == null || report.title().isBlank() ? "Report" : report.title();
         final var html = new StringBuilder("""
                 <!doctype html>
                 <html lang="en">
@@ -94,9 +95,9 @@ public class HtmlReportRenderer {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 """);
-        appendElement(html, "title", report.title());
+        appendElement(html, "title", title);
         html.append(STYLE).append("</head>\n<body>\n<main>\n<header>\n");
-        appendElement(html, "h1", report.title());
+        appendElement(html, "h1", title);
         html.append("</header>\n");
 
         var index = 0;

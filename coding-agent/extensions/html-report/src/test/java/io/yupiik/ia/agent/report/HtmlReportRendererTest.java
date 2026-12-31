@@ -148,8 +148,14 @@ class HtmlReportRendererTest {
     }
 
     @Test
-    void rejectsMissingReportFields() {
-        assertThrows(IllegalArgumentException.class, () -> renderer.render(new HtmlReport(null, List.of())));
+    void defaultsMissingOrBlankTitle() {
+        final var expected = renderer.render(new HtmlReport("Report", List.of()));
+        assertEquals(expected, renderer.render(new HtmlReport(null, List.of())));
+        assertEquals(expected, renderer.render(new HtmlReport("  ", List.of())));
+    }
+
+    @Test
+    void rejectsMissingItems() {
         assertThrows(IllegalArgumentException.class, () -> renderer.render(new HtmlReport("Deployment", null)));
     }
 

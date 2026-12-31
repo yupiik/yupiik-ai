@@ -66,10 +66,9 @@ public class HtmlReportTool implements EmbeddedTool {
         return Schemas.object(
                 Map.of(
                         "path", str("Output .html file path, absolute or relative to the working directory."),
-                        "title", str("Report title."),
+                        "title", str("Defaults to Report."),
                         "items", arrayOf("Use strings for all values.", Map.of("type", "array", "items", Map.of()))),
                 "path",
-                "title",
                 "items");
     }
 
@@ -81,8 +80,8 @@ public class HtmlReportTool implements EmbeddedTool {
         if (!path.toLowerCase(Locale.ROOT).endsWith(".html")) {
             return ToolResult.error("path must end in .html");
         }
-        if (!(args.get("title") instanceof final String title)) {
-            return ToolResult.error("title is required and must be a string");
+        if (!(args.getOrDefault("title", "") instanceof final String title)) {
+            return ToolResult.error("title must be a string");
         }
         if (!(args.get("items") instanceof final List<?> items)) {
             return ToolResult.error("items is required and must be an array");

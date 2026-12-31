@@ -52,13 +52,33 @@ class HtmlReportToolTest {
         assertFalse(tool.readonly());
         assertEquals(ITEMS_DESCRIPTION, tool.description(root));
         final var schema = tool.schema();
-        assertEquals(List.of("path", "title", "items"), schema.get("required"));
+        assertEquals(List.of("path", "items"), schema.get("required"));
         final var props = (Map<?, ?>) schema.get("properties");
         assertEquals("string", ((Map<?, ?>) props.get("path")).get("type"));
         assertEquals("string", ((Map<?, ?>) props.get("title")).get("type"));
         final var items = (Map<?, ?>) props.get("items");
         assertEquals("array", items.get("type"));
         assertEquals("array", ((Map<?, ?>) items.get("items")).get("type"));
+    }
+
+    @Test
+    void defaultsMissingTitle(@Fusion final HtmlReportTool tool, @TempDir final Path root) throws IOException {
+        final var result = tool.execute(
+                Map.of("path", "report.html", "items", List.of(List.of("text", "Content"))),
+                ToolContext.empty(root, new DisabledSandbox(root)));
+        assertTrue(result.success(), result.output());
+        final var html = Files.readString(root.resolve("report.html"));
+        assertTrue(html.contains("<title>Report</title>"));
+        assertTrue(html.contains("<h1>Report</h1>"));
+    }
+
+    @Test
+    void rejectsNonStringTitle(@Fusion final HtmlReportTool tool, @TempDir final Path root) {
+        final var result = tool.execute(
+                Map.of("path", "report.html", "title", 42, "items", List.of(List.of("text", "Content"))),
+                ToolContext.empty(root, new DisabledSandbox(root)));
+        assertTrue(result.error(), result.output());
+        assertFalse(Files.exists(root.resolve("report.html")));
     }
 
     @Test
