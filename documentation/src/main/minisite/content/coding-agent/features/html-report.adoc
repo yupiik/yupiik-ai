@@ -3,7 +3,8 @@
 :minisite-nav-prev-link: ../tools.html
 :minisite-nav-prev-label: Tools
 
-Use `do_html_report` to turn ordered data into a self-contained HTML file, or use the same Java renderer in a build without running YCA.
+Use `do_html_report` to turn Markdown into a standalone HTML file you can open in a browser.
+You can also use the same Java renderer without running YCA or installing Node.js.
 
 == Ask YCA to write a report
 
@@ -12,39 +13,78 @@ Ask the agent to compare two environments, for example:
 [source,text]
 ----
 Use do_html_report to write deployment.html.
-Show the number of failed checks in Test (2) and Prod (0).
-Include a table of Test services: api took 10 ms and web took 2 ms.
+Under Test, show 2 failed checks and a latency table: api took 10 ms and web took 2 ms.
+Under Prod, show 0 failed checks.
 ----
 
-The tool creates or overwrites a `.html` file using the same file writer as `write_file`.
-Provide a destination `path` and ordered `items`.
-The optional `title` defaults to `Report` if omitted or blank.
+Before calling the tool, the agent must load the unlisted `html-report` skill by name.
+Pass only `path` and `content` as strings: `path` is an absolute or workdir-relative `.html` filename, and `content` is the report source.
+The tool creates or overwrites the file using the same writer as `write_file`.
 
 [source,json]
 ----
 {
   "path": "deployment.html",
-  "title": "Deployment",
-  "items": [
-    ["heading", "Test"],
-    ["kpis", ["Failed", "2"]],
-    ["text", "Check service latency."],
-    ["table", ["Service", "ms"], ["api", "10"], ["web", "2"]],
-    ["heading", "Prod"],
-    ["kpis", ["Failed", "0"]]
-  ]
+  "content": "# Deployment\n\n## Test\n\n{% kpis %}\nFailed checks:danger | 2\n{% /kpis %}\n\n| Service | Latency (ms) |\n| --- | ---: |\n| api | 10 |\n| web | 2 |\n\n## Prod\n\n{% kpis %}\nFailed checks:success | 0\n{% /kpis %}\n"
 }
 ----
 
-Open `deployment.html` in a browser and check that the table appears between the Test and Prod headings.
-The two Failed values are independent because each item is rendered in sequence.
-
-Repeat any item as needed.
-Use strings for headings, paragraphs, KPI labels and values, column headers and cells, including numbers and identifiers with leading zeros.
-Each KPI needs a label and a value, and each table row needs as many cells as the header.
-Text is escaped, not interpreted as HTML.
+Open `deployment.html` and check that the latency table appears under Test, before Prod.
+Select the latency column heading to sort, enter `api` in *Search table* to filter the rows, or select *Collapse table* to hide them.
 
 To hide the tool from the model, add `do_html_report` to `tools.builtin.disabledTools` in your xref:../configuration.adoc[configuration].
+
+== Write report content
+
+Use the first top-level H1 (`# Deployment`) for the report title and H2 headings (`## Test`) to start sections.
+Without a non-blank H1 title, the title is `Report`.
+The renderer supports CommonMark, including ordered and unordered lists, and GitHub Flavored Markdown (GFM) tables.
+Markdown tables use a header separator row and get sort, filter and collapse controls when browser JavaScript is enabled.
+Raw HTML is escaped, and images are rendered as alt text rather than loaded.
+
+=== Add KPI cards and charts
+
+Reports support a small, report-specific Markdoc subset: `kpis`, `bar`, `line` and `pie`.
+Put the opening and matching closing tags on separate lines, with one data row per line between them.
+Do not nest widgets or use Markdoc expressions.
+Widget rows are plain text, not Markdown.
+Outer pipes are optional, and `\|` inserts a literal pipe in a cell.
+
+A `kpis` block has no header: each row is `Label | value`.
+Append `:success`, `:danger`, `:warning` or `:info` to the label to style the card, as in `Failed checks:danger | 2`.
+Omit the suffix for neutral styling.
+
+A chart needs a double-quoted `title` on the opening tag, a header row and at least one data row.
+Unlike Markdown tables, chart rows do not use a separator row.
+The first column holds labels and the remaining columns hold finite numbers.
+Bar and line charts allow multiple numeric series; pie charts require exactly two columns (one label and one value).
+For a pie plot, use non-negative values with at least one positive value.
+
+[source,text]
+----
+{% bar title="Service latency (ms)" %}
+Service | Test | Prod
+api | 10 | 8
+web | 2 | 2
+{% /bar %}
+
+{% line title="Deployment duration (s)" %}
+Run | Duration
+1 | 25
+2 | 21
+{% /line %}
+
+{% pie title="Traffic by service" %}
+Service | Requests
+api | 75
+web | 25
+{% /pie %}
+----
+
+Reports without charts work offline with inline JavaScript.
+Only chart reports can load ECharts 6.1.0 from cdnjs, with a pinned Subresource Integrity hash.
+When a chart renders, open *Chart data* for the accessible data table.
+If the chart cannot render, the table is still visible, including offline or with JavaScript disabled.
 
 == Render the same data in a Java application
 
@@ -60,8 +100,8 @@ Add the `html-report` library to your Maven project using the version of Yupiik 
 ----
 
 The library has no dependency on the coding agent core.
-The destination belongs to the caller, so `HtmlReport` contains only `title` and `items`.
-Save this class as `Deployment.java` and run its `main` method with the dependency on your classpath:
+Save the report source (the decoded `content` string, not the tool JSON) as `deployment.md`.
+Save this class as `Deployment.java` and run its `main` method with the dependency on your classpath and `deployment.md` in the working directory:
 
 [source,java]
 ----
@@ -70,21 +110,16 @@ import io.yupiik.ia.agent.report.HtmlReportRenderer;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 public class Deployment {
     public static void main(final String[] args) throws IOException {
-        final var report = new HtmlReport("Deployment", List.of(
-                List.of("heading", "Test"),
-                List.of("kpis", List.of("Failed", "2")),
-                List.of("text", "Check service latency."),
-                List.of("table", List.of("Service", "ms"), List.of("api", "10"), List.of("web", "2")),
-                List.of("heading", "Prod"),
-                List.of("kpis", List.of("Failed", "0"))));
-        Files.writeString(Path.of("deployment.html"), new HtmlReportRenderer().render(report));
+        final var content = Files.readString(Path.of("deployment.md"));
+        final var html = new HtmlReportRenderer().render(new HtmlReport(content));
+        Files.writeString(Path.of("deployment.html"), html);
     }
 }
 ----
 
+Open `deployment.html` to verify the same Test and Prod sections.
+The renderer returns HTML; the caller chooses where to write it.
 In a Fusion application, inject `HtmlReportRenderer` instead of constructing it.
-To read a report from JSON, omit `path` from the tool example and use `jsonMapper.fromString(HtmlReport.class, json)` with your Fusion `JsonMapper`.

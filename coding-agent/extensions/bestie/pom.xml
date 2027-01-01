@@ -284,6 +284,18 @@
                   <pattern>io/yupiik/ia/agent/core/notifications/.*\.png</pattern>
                 </resource>
                 <resource>
+                  <pattern>io/yupiik/ia/agent/report/report\.css</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/report/tables\.js</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/report/charts\.js</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/core/skills/html-report/SKILL\.md</pattern>
+                </resource>
+                <resource>
                   <pattern>io/yupiik/ia/agent/core/codegraph/.*\.class</pattern>
                 </resource>
                 <resource>

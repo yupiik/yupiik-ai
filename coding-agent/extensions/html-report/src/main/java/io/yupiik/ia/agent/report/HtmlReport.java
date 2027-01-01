@@ -16,8 +16,7 @@
 package io.yupiik.ia.agent.report;
 
 import io.yupiik.fusion.framework.build.api.json.JsonModel;
-import java.util.List;
 
-/** A destination-independent report. Each ordered item is a tuple starting with its kind. */
+/** A destination-independent report whose content is Markdown with report-specific Markdoc blocks. */
 @JsonModel
-public record HtmlReport(String title, List<Object> items) {}
+public record HtmlReport(String content) {}

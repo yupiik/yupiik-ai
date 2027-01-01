@@ -9,7 +9,7 @@
   </parent>
   <artifactId>html-report</artifactId>
   <name>Yupiik AI :: Coding Agent :: Extensions :: HTML Report</name>
-  <description>Render ordered JSON report items as a self-contained HTML document.</description>
+  <description>Render report-specific Markdoc as a standalone HTML document.</description>
   <dependencies>
     <dependency>
       <groupId>io.yupiik.fusion</groupId>
@@ -28,6 +28,16 @@
       <groupId>io.yupiik.fusion</groupId>
       <artifactId>fusion-processor</artifactId>
       <scope>provided</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark</artifactId>
+      <version>${commonmark.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.commonmark</groupId>
+      <artifactId>commonmark-ext-gfm-tables</artifactId>
+      <version>${commonmark.version}</version>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>

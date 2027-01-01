@@ -15,7 +15,6 @@
  */
 package io.yupiik.ia.agent.core.tools.builtin;
 
-import static io.yupiik.ia.agent.core.tools.Schemas.arrayOf;
 import static io.yupiik.ia.agent.core.tools.Schemas.str;
 
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
@@ -27,17 +26,11 @@ import io.yupiik.ia.agent.core.tools.ToolResult;
 import io.yupiik.ia.agent.report.HtmlReport;
 import io.yupiik.ia.agent.report.HtmlReportRenderer;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 @ApplicationScoped
 public class HtmlReportTool implements EmbeddedTool {
-    private static final String ITEMS_DESCRIPTION =
-            "Ordered items: [\"heading\",title], [\"text\",paragraph], [\"kpis\",[label,value],...], "
-                    + "[\"table\",[headers...],[row...],...]. Repeat items as needed.";
-
     private final HtmlReportRenderer renderer;
     private final WriteFileTool writer;
 
@@ -53,7 +46,7 @@ public class HtmlReportTool implements EmbeddedTool {
 
     @Override
     public String description(final Path workdir) {
-        return ITEMS_DESCRIPTION;
+        return "Write an HTML report. First load the html-report skill.";
     }
 
     @Override
@@ -66,10 +59,9 @@ public class HtmlReportTool implements EmbeddedTool {
         return Schemas.object(
                 Map.of(
                         "path", str("Output .html file path, absolute or relative to the working directory."),
-                        "title", str("Defaults to Report."),
-                        "items", arrayOf("Use strings for all values.", Map.of("type", "array", "items", Map.of()))),
+                        "content", str("Report content in Markdown with Markdoc widgets.")),
                 "path",
-                "items");
+                "content");
     }
 
     @Override
@@ -80,16 +72,13 @@ public class HtmlReportTool implements EmbeddedTool {
         if (!path.toLowerCase(Locale.ROOT).endsWith(".html")) {
             return ToolResult.error("path must end in .html");
         }
-        if (!(args.getOrDefault("title", "") instanceof final String title)) {
-            return ToolResult.error("title must be a string");
-        }
-        if (!(args.get("items") instanceof final List<?> items)) {
-            return ToolResult.error("items is required and must be an array");
+        if (!(args.get("content") instanceof final String content)) {
+            return ToolResult.error("content is required and must be a string");
         }
 
         final String html;
         try {
-            html = renderer.render(new HtmlReport(title, new ArrayList<>(items)));
+            html = renderer.render(new HtmlReport(content));
         } catch (final IllegalArgumentException e) {
             return ToolResult.error(e.getMessage());
         }

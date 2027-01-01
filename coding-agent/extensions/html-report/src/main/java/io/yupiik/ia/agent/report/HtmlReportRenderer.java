@@ -14,224 +14,360 @@
  */
 package io.yupiik.ia.agent.report;
 
-import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
-import java.util.List;
+import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** Renders ordered report items as a standalone HTML document. */
+import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
+import io.yupiik.ia.agent.report.internal.ReportWidgets;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.commonmark.Extension;
+import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.node.AbstractVisitor;
+import org.commonmark.node.Code;
+import org.commonmark.node.CustomBlock;
+import org.commonmark.node.Document;
+import org.commonmark.node.HardLineBreak;
+import org.commonmark.node.Heading;
+import org.commonmark.node.HtmlInline;
+import org.commonmark.node.Image;
+import org.commonmark.node.Node;
+import org.commonmark.node.SoftLineBreak;
+import org.commonmark.node.Text;
+import org.commonmark.parser.IncludeSourceSpans;
+import org.commonmark.parser.Parser;
+import org.commonmark.parser.SourceLine;
+import org.commonmark.parser.block.AbstractBlockParser;
+import org.commonmark.parser.block.BlockContinue;
+import org.commonmark.parser.block.BlockStart;
+import org.commonmark.parser.block.ParserState;
+import org.commonmark.renderer.NodeRenderer;
+import org.commonmark.renderer.html.DefaultUrlSanitizer;
+import org.commonmark.renderer.html.HtmlNodeRendererContext;
+import org.commonmark.renderer.html.HtmlRenderer;
+import org.commonmark.renderer.html.HtmlWriter;
+
+/** Renders Markdown with report-specific Markdoc blocks as a standalone HTML document. */
 @ApplicationScoped
 public class HtmlReportRenderer {
-    private static final String STYLE = """
-            <style>
-              :root {
-                color-scheme: light;
-                font-family: system-ui, sans-serif;
-                line-height: 1.6;
-                color: #17243b;
-                background: #f2f5fa;
-              }
-              * { box-sizing: border-box; }
-              body { margin: 0; }
-              main {
-                display: grid;
-                gap: 1rem;
-                max-width: 72rem;
-                margin: auto;
-                padding: clamp(1rem, 4vw, 3rem);
-                overflow-wrap: anywhere;
-              }
-              header {
-                padding: clamp(1.25rem, 5vw, 3.5rem);
-                border-radius: 1rem;
-                background: linear-gradient(125deg, #162840, #214f79);
-                color: #fff;
-              }
-              h1, h2, p, dl, dd { margin: 0; }
-              h1 { font-size: clamp(1.8rem, 5vw, 3.25rem); line-height: 1.15; }
-              h2 { margin-top: 0.75rem; line-height: 1.25; }
-              p { max-width: 75ch; white-space: pre-wrap; }
-              .kpis {
-                display: grid;
-                grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-                gap: 0.75rem;
-              }
-              .kpis > div, .table-wrap {
-                min-width: 0;
-                border: 1px solid #d5deeb;
-                border-radius: 0.75rem;
-                background: #fff;
-              }
-              .kpis > div { padding: 1rem; }
-              dt { color: #435773; font-weight: 600; }
-              dd { color: #174875; font-size: 1.65rem; font-weight: 700; }
-              .table-wrap { overflow-x: auto; }
-              .table-wrap:focus-visible { outline: 2px solid #174875; outline-offset: 3px; }
-              table { width: 100%; border-collapse: collapse; }
-              th, td { padding: 0.65rem 1rem; text-align: start; vertical-align: top; }
-              th { background: #e6eef8; }
-              td { border-top: 1px solid #d5deeb; }
-              tbody tr:nth-child(even) { background: #f7f9fc; }
-              @media print {
-                :root, header { background: #fff; color: #17243b; }
-                main, header { padding: 0; }
-                .kpis > div { break-inside: avoid; }
-              }
-            </style>
-            """;
+    private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create());
+    private static final Parser PARSER = Parser.builder()
+            .extensions(EXTENSIONS)
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS)
+            .customBlockParserFactory((state, matched) -> WidgetBlockParser.tryStart(state))
+            .build();
+    private static final HtmlRenderer RENDERER = HtmlRenderer.builder()
+            .extensions(EXTENSIONS)
+            .escapeHtml(true)
+            .sanitizeUrls(true)
+            .urlSanitizer(new DefaultUrlSanitizer(List.of("http", "https", "mailto")))
+            .nodeRendererFactory(ReportNodeRenderer::new)
+            .build();
 
     /**
-     * Renders the report in item order.
+     * Renders the complete report. The first top-level H1 becomes the plain-text report title.
      *
-     * @throws IllegalArgumentException if the report or an item does not match the report format
+     * @throws IllegalArgumentException if the report content is missing or a widget is invalid
      */
     public String render(final HtmlReport report) {
-        if (report == null || report.items() == null) {
-            throw new IllegalArgumentException("Expected a report with an items array");
+        if (report == null || report.content() == null) {
+            throw new IllegalArgumentException("Expected report content");
         }
-        final var title = report.title() == null || report.title().isBlank() ? "Report" : report.title();
-        final var html = new StringBuilder("""
-                <!doctype html>
-                <html lang="en">
-                <head>
-                <meta charset="utf-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1">
-                """);
-        appendElement(html, "title", title);
-        html.append(STYLE).append("</head>\n<body>\n<main>\n<header>\n");
-        appendElement(html, "h1", title);
-        html.append("</header>\n");
-
-        var index = 0;
-        for (final var value : report.items()) {
-            final var path = "items[" + index++ + "]";
-            final var item = array(value, path);
-            if (item.isEmpty()) {
-                throw invalid(path, "expected an item kind");
-            }
-            switch (string(item.getFirst(), path + " kind")) {
-                case "heading" -> appendElement(html, "h2", text(item, path));
-                case "text" -> appendElement(html, "p", text(item, path));
-                case "kpis" -> appendKpis(html, item.subList(1, item.size()), path);
-                case "table" -> appendTable(html, item, path);
-                default -> throw invalid(path, "unknown item kind");
-            }
-        }
-        return html.append("</main>\n</body>\n</html>\n").toString();
+        return RENDERER.render(PARSER.parse(report.content()));
     }
 
-    private String text(final List<?> item, final String path) {
-        if (item.size() != 2) {
-            throw invalid(path, "expected a kind and one string");
-        }
-        return string(item.get(1), path);
-    }
+    private static final class ReportNodeRenderer implements NodeRenderer {
+        private final HtmlNodeRendererContext context;
+        private final HtmlWriter html;
+        private boolean hasCharts;
 
-    private void appendKpis(final StringBuilder html, final List<?> entries, final String path) {
-        if (entries.isEmpty()) {
-            throw invalid(path, "expected at least one KPI pair");
+        private ReportNodeRenderer(final HtmlNodeRendererContext context) {
+            this.context = context;
+            this.html = context.getWriter();
         }
-        html.append("<dl class=\"kpis\">\n");
-        if (entries.getFirst() instanceof String) {
-            if (entries.size() % 2 != 0) {
-                throw invalid(path, "expected an even number of KPI labels and values");
-            }
-            for (var i = 0; i < entries.size(); i += 2) {
-                appendKpi(html, entries.get(i), entries.get(i + 1), path);
-            }
-        } else {
-            for (final var entry : unwrapOnce(entries)) {
-                final var pair = array(entry, path + " KPI pair");
-                if (pair.size() != 2) {
-                    throw invalid(path, "expected a KPI label and value in each pair");
+
+        @Override
+        public Set<Class<? extends Node>> getNodeTypes() {
+            return Set.of(Document.class, WidgetBlock.class, Image.class);
+        }
+
+        @Override
+        public void render(final Node node) {
+            switch (node) {
+                case Document document -> document(document);
+                case WidgetBlock widget -> {
+                    html.line();
+                    html.raw(widget.render());
+                    html.line();
+                    hasCharts |= widget.kind != WidgetKind.KPIS;
                 }
-                appendKpi(html, pair.getFirst(), pair.getLast(), path);
+                case Image image -> html.text(plainText(image));
+                default -> throw new IllegalArgumentException("Unexpected report node: " + node.getClass());
             }
         }
-        html.append("</dl>\n");
-    }
 
-    private void appendKpi(final StringBuilder html, final Object label, final Object value, final String path) {
-        html.append("<div>\n");
-        appendElement(html, "dt", string(label, path + " KPI label"));
-        appendElement(html, "dd", string(value, path + " KPI value"));
-        html.append("</div>\n");
-    }
-
-    private void appendTable(final StringBuilder html, final List<?> item, final String path) {
-        if (item.size() < 2) {
-            throw invalid(path, "expected a table header");
-        }
-        final var headers = array(item.get(1), path + " table header");
-        if (headers.isEmpty()) {
-            throw invalid(path, "expected at least one table column");
-        }
-        html.append("<div class=\"table-wrap\" role=\"region\" aria-label=\"Report table\" tabindex=\"0\">\n")
-                .append("<table>\n<thead>\n<tr>\n");
-        for (final var header : headers) {
-            html.append("<th scope=\"col\">");
-            appendEscaped(html, string(header, path + " column header"));
-            html.append("</th>\n");
-        }
-        html.append("</tr>\n</thead>\n<tbody>\n");
-        for (final var entry : unwrapOnce(item.subList(2, item.size()))) {
-            final var row = array(entry, path + " table row");
-            if (row.size() != headers.size()) {
-                throw invalid(path, "expected " + headers.size() + " cells in each table row");
+        private void document(final Document document) {
+            Heading titleHeading = null;
+            for (var child = document.getFirstChild(); child != null; child = child.getNext()) {
+                if (child instanceof Heading heading && heading.getLevel() == 1) {
+                    titleHeading = heading;
+                    break;
+                }
             }
-            html.append("<tr>\n");
-            for (final var cell : row) {
-                appendElement(html, "td", string(cell, path + " table cell"));
+            final var headingText =
+                    titleHeading == null ? "" : plainText(titleHeading).strip();
+            final var title = headingText.isEmpty() ? "Report" : headingText;
+
+            html.raw("""
+                    <!doctype html>
+                    <html lang="en">
+                    <head>
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    """);
+            textElement("title", title);
+            inlineAsset("style", Assets.CSS);
+            html.raw("</head>\n<body>\n<main>\n<header>\n");
+            textElement("h1", title);
+            html.raw("</header>\n");
+
+            var inSection = false;
+            for (var child = document.getFirstChild(); child != null; child = child.getNext()) {
+                if (child == titleHeading) {
+                    continue;
+                }
+                if (child instanceof Heading heading && heading.getLevel() == 2) {
+                    if (inSection) {
+                        html.raw("</section>\n");
+                    }
+                    html.raw("<section>\n");
+                    inSection = true;
+                }
+                context.render(child);
             }
-            html.append("</tr>\n");
+            if (inSection) {
+                html.raw("</section>\n");
+            }
+            html.raw("</main>\n");
+            inlineAsset("script", Assets.TABLES);
+            if (hasCharts) {
+                inlineAsset("script", ChartAssets.CHARTS);
+            }
+            html.raw("</body>\n</html>\n");
         }
-        html.append("</tbody>\n</table>\n</div>\n");
-    }
 
-    private List<?> unwrapOnce(final List<?> entries) {
-        // A regular row or pair starts with a string; a wrapper starts with another array.
-        if (entries.size() == 1
-                && entries.getFirst() instanceof List<?> nested
-                && !nested.isEmpty()
-                && nested.getFirst() instanceof List<?>) {
-            return nested;
+        private void textElement(final String tag, final String value) {
+            html.tag(tag);
+            html.text(value);
+            html.tag("/" + tag);
+            html.line();
         }
-        return entries;
-    }
 
-    private List<?> array(final Object value, final String path) {
-        if (value instanceof List<?> list) {
-            return list;
+        private void inlineAsset(final String tag, final String content) {
+            html.tag(tag);
+            html.line();
+            html.raw(content);
+            html.line();
+            html.tag("/" + tag);
+            html.line();
         }
-        throw invalid(path, "expected an array");
     }
 
-    private String string(final Object value, final String path) {
-        if (value instanceof String text) {
-            return text;
+    private static String plainText(final Node node) {
+        final var text = new StringBuilder();
+        node.accept(new AbstractVisitor() {
+            @Override
+            public void visit(final Text node) {
+                text.append(node.getLiteral());
+            }
+
+            @Override
+            public void visit(final Code node) {
+                text.append(node.getLiteral());
+            }
+
+            @Override
+            public void visit(final HtmlInline node) {
+                text.append(node.getLiteral());
+            }
+
+            @Override
+            public void visit(final SoftLineBreak node) {
+                text.append(' ');
+            }
+
+            @Override
+            public void visit(final HardLineBreak node) {
+                text.append(' ');
+            }
+        });
+        return text.toString();
+    }
+
+    private static final class Assets {
+        private static final String CSS = readAsset("report.css");
+        private static final String TABLES = readAsset("tables.js");
+    }
+
+    private static final class ChartAssets {
+        private static final String CHARTS = readAsset("charts.js");
+    }
+
+    private static String readAsset(final String name) {
+        final var path = "/io/yupiik/ia/agent/report/" + name;
+        try (final var stream = HtmlReportRenderer.class.getResourceAsStream(path)) {
+            if (stream == null) {
+                throw new IllegalStateException("Missing report asset: " + path);
+            }
+            return new String(stream.readAllBytes(), UTF_8);
+        } catch (final IOException e) {
+            throw new IllegalStateException("Could not read report asset: " + path, e);
         }
-        throw invalid(path, "expected a string");
     }
 
-    private IllegalArgumentException invalid(final String path, final String message) {
-        return new IllegalArgumentException(path + ": " + message);
+    private enum WidgetKind {
+        KPIS("kpis"),
+        BAR("bar"),
+        LINE("line"),
+        PIE("pie");
+
+        private final String tagName;
+
+        WidgetKind(final String tagName) {
+            this.tagName = tagName;
+        }
     }
 
-    private void appendElement(final StringBuilder html, final String tag, final String text) {
-        html.append('<').append(tag).append('>');
-        appendEscaped(html, text);
-        html.append("</").append(tag).append(">\n");
-    }
+    private static final class WidgetBlock extends CustomBlock {
+        private final WidgetKind kind;
+        private final String title;
+        private final int openingLine;
+        private final List<String> lines = new ArrayList<>();
 
-    private void appendEscaped(final StringBuilder html, final String text) {
-        for (var i = 0; i < text.length(); i++) {
-            final var c = text.charAt(i);
-            switch (c) {
-                case '&' -> html.append("&amp;");
-                case '<' -> html.append("&lt;");
-                case '>' -> html.append("&gt;");
-                case '"' -> html.append("&quot;");
-                case '\'' -> html.append("&#39;");
-                default -> html.append(c);
+        private WidgetBlock(final WidgetKind kind, final String title, final int openingLine) {
+            this.kind = kind;
+            this.title = title;
+            this.openingLine = openingLine;
+        }
+
+        private String render() {
+            try {
+                return ReportWidgets.render(kind.tagName, title, lines);
+            } catch (final IllegalArgumentException e) {
+                throw new IllegalArgumentException(
+                        "Markdoc line " + openingLine + " (" + kind.tagName + "): " + e.getMessage(), e);
             }
         }
+    }
+
+    private static final class WidgetBlockParser extends AbstractBlockParser {
+        private static final Pattern TAG = Pattern.compile(
+                "\\{%[ \\t]*(/)?([a-z]+)(?:[ \\t]+title[ \\t]*=[ \\t]*\"((?:[^\"\\\\]|\\\\[\"\\\\])*+)\")?[ \\t]*%\\}[ \\t]*");
+        private static final Pattern TITLE_ESCAPE = Pattern.compile("\\\\([\"\\\\])");
+
+        private final WidgetBlock block;
+        private boolean opening = true;
+        private boolean closed;
+
+        private WidgetBlockParser(final Tag tag, final int openingLine) {
+            this.block = new WidgetBlock(tag.kind(), tag.title(), openingLine);
+        }
+
+        private static BlockStart tryStart(final ParserState state) {
+            final var tag = tag(state);
+            if (tag == null) {
+                return BlockStart.none();
+            }
+            if (tag.closing()) {
+                throw invalid(lineNumber(state), "unexpected closing tag: " + tag.kind().tagName);
+            }
+            return BlockStart.of(new WidgetBlockParser(tag, lineNumber(state)))
+                    .atIndex(state.getLine().getContent().length());
+        }
+
+        @Override
+        public WidgetBlock getBlock() {
+            return block;
+        }
+
+        @Override
+        public BlockContinue tryContinue(final ParserState state) {
+            final var tag = tag(state);
+            if (tag == null) {
+                // The widget is a leaf block: don't interpret Markdown inside its raw rows.
+                return BlockContinue.atIndex(state.getIndex());
+            }
+            if (!tag.closing()) {
+                throw invalid(lineNumber(state), "nested tags are not supported");
+            }
+            if (tag.kind() != block.kind) {
+                throw invalid(lineNumber(state), "expected closing tag for " + block.kind.tagName);
+            }
+            closed = true;
+            return BlockContinue.finished();
+        }
+
+        @Override
+        public void addLine(final SourceLine line) {
+            if (opening) {
+                opening = false;
+            } else {
+                block.lines.add(line.getContent().toString());
+            }
+        }
+
+        @Override
+        public void closeBlock() {
+            if (!closed) {
+                throw invalid(block.openingLine, "missing closing tag for " + block.kind.tagName);
+            }
+        }
+
+        private static Tag tag(final ParserState state) {
+            if (state.getIndent() >= 4) {
+                return null;
+            }
+            final var line = state.getLine().getContent();
+            final var start = state.getNextNonSpaceIndex();
+            if (start + 1 >= line.length() || line.charAt(start) != '{' || line.charAt(start + 1) != '%') {
+                return null;
+            }
+            final var matcher = TAG.matcher(line).region(start, line.length());
+            if (!matcher.matches()) {
+                throw invalid(lineNumber(state), "expected a standalone tag with at most a double-quoted title");
+            }
+            final var name = matcher.group(2);
+            final WidgetKind kind;
+            try {
+                kind = WidgetKind.valueOf(name.toUpperCase(Locale.ROOT));
+            } catch (final IllegalArgumentException e) {
+                throw invalid(lineNumber(state), "unknown tag: " + name);
+            }
+            final var closing = matcher.group(1) != null;
+            final var title = matcher.group(3);
+            if (title != null && (closing || kind == WidgetKind.KPIS)) {
+                throw invalid(lineNumber(state), "titles are only supported on opening chart tags");
+            }
+            if (!closing && kind != WidgetKind.KPIS && (title == null || title.isBlank())) {
+                throw invalid(lineNumber(state), "expected a non-blank chart title");
+            }
+            return new Tag(
+                    kind,
+                    closing,
+                    title == null ? null : TITLE_ESCAPE.matcher(title).replaceAll("$1"));
+        }
+
+        private static int lineNumber(final ParserState state) {
+            return state.getLine().getSourceSpan().getLineIndex() + 1;
+        }
+
+        private static IllegalArgumentException invalid(final int line, final String message) {
+            return new IllegalArgumentException("Markdoc line " + line + ": " + message);
+        }
+
+        private record Tag(WidgetKind kind, boolean closing, String title) {}
     }
 }

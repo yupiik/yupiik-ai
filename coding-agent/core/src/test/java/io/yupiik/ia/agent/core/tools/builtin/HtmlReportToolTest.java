@@ -35,36 +35,31 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 @FusionSupport(modules = ConfigurationTestModule.class)
 class HtmlReportToolTest {
-    private static final String ITEMS_DESCRIPTION =
-            "Ordered items: [\"heading\",title], [\"text\",paragraph], [\"kpis\",[label,value],...], "
-                    + "[\"table\",[headers...],[row...],...]. Repeat items as needed.";
-
     @Test
     void registersAsAnEditToolWithRequiredArguments(@Fusion final ToolRegistry registry, @TempDir final Path root) {
         final var tool = registry.tool("do_html_report");
         assertNotNull(tool);
         assertEquals(ToolCategory.EDIT, tool.category());
         assertFalse(tool.readonly());
-        assertEquals(ITEMS_DESCRIPTION, tool.description(root));
+        assertEquals("Write an HTML report. First load the html-report skill.", tool.description(root));
         final var schema = tool.schema();
-        assertEquals(List.of("path", "items"), schema.get("required"));
+        assertEquals(List.of("path", "content"), schema.get("required"));
         final var props = (Map<?, ?>) schema.get("properties");
+        assertEquals(Set.of("path", "content"), props.keySet());
         assertEquals("string", ((Map<?, ?>) props.get("path")).get("type"));
-        assertEquals("string", ((Map<?, ?>) props.get("title")).get("type"));
-        final var items = (Map<?, ?>) props.get("items");
-        assertEquals("array", items.get("type"));
-        assertEquals("array", ((Map<?, ?>) items.get("items")).get("type"));
+        assertEquals("string", ((Map<?, ?>) props.get("content")).get("type"));
     }
 
     @Test
     void defaultsMissingTitle(@Fusion final HtmlReportTool tool, @TempDir final Path root) throws IOException {
         final var result = tool.execute(
-                Map.of("path", "report.html", "items", List.of(List.of("text", "Content"))),
+                Map.of("path", "report.html", "content", "Content"),
                 ToolContext.empty(root, new DisabledSandbox(root)));
         assertTrue(result.success(), result.output());
         final var html = Files.readString(root.resolve("report.html"));
@@ -73,12 +68,17 @@ class HtmlReportToolTest {
     }
 
     @Test
-    void rejectsNonStringTitle(@Fusion final HtmlReportTool tool, @TempDir final Path root) {
-        final var result = tool.execute(
-                Map.of("path", "report.html", "title", 42, "items", List.of(List.of("text", "Content"))),
-                ToolContext.empty(root, new DisabledSandbox(root)));
-        assertTrue(result.error(), result.output());
-        assertFalse(Files.exists(root.resolve("report.html")));
+    void rejectsMissingOrNonStringContent(@Fusion final HtmlReportTool tool, @TempDir final Path root) {
+        final var context = ToolContext.empty(root, new DisabledSandbox(root));
+        final var path = "nested/report.html";
+        for (final var args :
+                List.of(Map.<String, Object>of("path", path), Map.<String, Object>of("path", path, "content", 42))) {
+            final var result = tool.execute(args, context);
+            assertTrue(result.error(), result.output());
+            assertTrue(result.output().contains("content"), result.output());
+            assertTrue(result.fileMutations().isEmpty());
+            assertFalse(Files.exists(root.resolve("nested")));
+        }
     }
 
     @Test
@@ -86,41 +86,49 @@ class HtmlReportToolTest {
             @Fusion final HtmlReportTool tool, @Fusion final HtmlReportRenderer renderer, @TempDir final Path root)
             throws IOException {
         final var context = ToolContext.empty(root, new DisabledSandbox(root));
-        final var title = "Deployment <status>";
-        final List<Object> items = List.of(
-                List.of("heading", "Test"),
-                List.of("text", "Check service latency."),
-                List.of("kpis", List.of("Failed", "0")),
-                List.of("table", List.of("Service"), List.of("api")),
-                List.of("heading", "Prod"));
+        final var content = """
+                # Deployment status
+
+                Check service latency.
+
+                {% kpis %}
+                Checks passed:success | 42
+                {% /kpis %}
+                """;
         final var target = root.resolve("reports/deployment.HTML");
-        final var result =
-                tool.execute(Map.of("path", "reports/deployment.HTML", "title", title, "items", items), context);
+        final var result = tool.execute(Map.of("path", "reports/deployment.HTML", "content", content), context);
 
         assertTrue(result.success(), result.output());
-        assertEquals(renderer.render(new HtmlReport(title, items)), Files.readString(target));
+        final var html = Files.readString(target);
+        assertEquals(renderer.render(new HtmlReport(content)), html);
+        assertTrue(html.contains("<title>Deployment status</title>"), html);
+        assertTrue(html.contains("Checks passed"), html);
+        assertFalse(html.contains("{% kpis %}"), html);
         final var mutation = result.fileMutations().getFirst();
         assertEquals(FileMutation.Kind.CREATE, mutation.kind());
         assertEquals(target, mutation.path());
     }
 
     @Test
-    void invalidItemsLeaveAnExistingReportUntouched(@Fusion final HtmlReportTool tool, @TempDir final Path root)
+    void malformedWidgetsLeaveAnExistingReportUntouched(@Fusion final HtmlReportTool tool, @TempDir final Path root)
             throws IOException {
         final var target = Files.writeString(root.resolve("report.html"), "previous report");
-        final var result = tool.execute(
-                Map.of("path", "report.html", "title", "Report", "items", List.of(List.of("unknown", "content"))),
-                ToolContext.empty(root, new DisabledSandbox(root)));
+        final var context = ToolContext.empty(root, new DisabledSandbox(root));
+        for (final var content : List.of(
+                "{% kpis %}\nChecks passed:success | 42\n{% /table %}",
+                "{% kpis %}\nChecks passed:success\n{% /kpis %}")) {
+            final var result = tool.execute(Map.of("path", "report.html", "content", content), context);
 
-        assertTrue(result.error(), result.output());
-        assertTrue(result.fileMutations().isEmpty());
-        assertEquals("previous report", Files.readString(target));
+            assertTrue(result.error(), result.output());
+            assertTrue(result.fileMutations().isEmpty());
+            assertEquals("previous report", Files.readString(target));
+        }
     }
 
     @Test
     void rejectsNonHtmlDestination(@Fusion final HtmlReportTool tool, @TempDir final Path root) {
         final var result = tool.execute(
-                Map.of("path", "nested/report.txt", "title", "Report", "items", List.of(List.of("text", "Content"))),
+                Map.of("path", "nested/report.txt", "content", "Content"),
                 ToolContext.empty(root, new DisabledSandbox(root)));
 
         assertTrue(result.error(), result.output());
