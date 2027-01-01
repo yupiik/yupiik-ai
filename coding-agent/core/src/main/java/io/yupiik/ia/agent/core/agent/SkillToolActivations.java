@@ -26,21 +26,45 @@ import java.util.Set;
 
 /** Derive activation from retained call/result pairs, never from a summary or session-global flag. */
 final class SkillToolActivations {
-    private SkillToolActivations() {}
+    // Owned by the turn, not the registry. Only a skill batch can introduce new loads.
+    private final Map<Integer, Message> evidence = new HashMap<>();
+    private Set<String> active = Set.of();
 
-    static Set<String> retained(final List<Message> history, final List<Message> outbound, final JsonMapper mapper) {
-        final var evidence = loads(history, mapper);
-        if (!evidence.isEmpty() && history != outbound) {
-            evidence.entrySet().retainAll(loads(outbound, mapper).entrySet());
-        }
-        return new HashSet<>(evidence.values());
+    void refresh(final List<Message> messages, final JsonMapper mapper) {
+        evidence.clear();
+        active = Set.copyOf(loads(messages, mapper, evidence).values());
     }
 
-    private static Map<String, String> loads(final List<Message> history, final JsonMapper mapper) {
+    private boolean intact(final List<Message> messages) {
+        for (final var entry : evidence.entrySet()) {
+            if (entry.getKey() >= messages.size() || messages.get(entry.getKey()) != entry.getValue()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    Set<String> retained(final List<Message> history, final List<Message> outbound, final JsonMapper mapper) {
+        if (active.isEmpty() || (intact(history) && (history == outbound || intact(outbound)))) {
+            return active;
+        }
+        // A projection may be temporary. Never discard the original loads on its behalf.
+        final var visible = loads(history, mapper, null);
+        if (!visible.isEmpty() && history != outbound) {
+            visible.entrySet().retainAll(loads(outbound, mapper, null).entrySet());
+        }
+        return new HashSet<>(visible.values());
+    }
+
+    private static Map<String, String> loads(
+            final List<Message> history, final JsonMapper mapper, final Map<Integer, Message> evidence) {
         final var pending = new HashMap<String, String>();
         final var active = new HashMap<String, String>();
-        for (final var message : history) {
+        int batch = 0;
+        for (int i = 0; i < history.size(); i++) {
+            final var message = history.get(i);
             if (!"tool".equals(message.role())) {
+                batch = i;
                 pending.clear();
                 if ("assistant".equals(message.role()) && message.toolCalls() != null) {
                     for (final var call : message.toolCalls()) {
@@ -68,6 +92,11 @@ final class SkillToolActivations {
                 continue;
             }
             active.put(message.toolCallId(), name);
+            if (evidence != null) {
+                for (int j = batch; j <= i; j++) {
+                    evidence.put(j, history.get(j));
+                }
+            }
         }
         return active;
     }

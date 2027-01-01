@@ -2505,6 +2505,27 @@ class AgentLoopTest {
         }
 
         @Test
+        void retainedSkillsSurviveAppendsButNotReplacementOrWirePruning() {
+            final var history = new ArrayList<Message>();
+            final var skills = new SkillToolActivations();
+            for (final var name : List.of("a", "b")) {
+                final var load = new ToolCall(
+                        name, "function", new ToolCall.FunctionCall("skill", "{\"name\":\"" + name + "\"}"), 0);
+                history.add(Message.assistant(null, List.of(load)));
+                history.add(Message.tool(name, "---\nname: " + name + "\nas_tool: true\n---\nInstructions"));
+            }
+            skills.refresh(history, mapper);
+            history.add(Message.user("next"));
+            assertEquals(Set.of("a", "b"), skills.retained(history, history, mapper));
+            assertEquals(Set.of("b"), skills.retained(history, history.subList(2, 5), mapper));
+            assertEquals(Set.of("a", "b"), skills.retained(history, history, mapper));
+            history.set(1, Message.tool("a", "<pruned-context>"));
+            assertEquals(Set.of("b"), skills.retained(history, history, mapper));
+            history.clear();
+            assertEquals(Set.of(), skills.retained(history, history, mapper));
+        }
+
+        @Test
         void toolCeilingFiltersWireSchemasAndRejectsDirectCalls() throws Exception {
             final var executed = new ArrayList<String>();
             final var advertised = new ArrayList<List<String>>();

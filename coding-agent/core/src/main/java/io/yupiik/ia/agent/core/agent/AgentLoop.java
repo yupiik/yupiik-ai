@@ -1172,6 +1172,18 @@ public class AgentLoop {
     }
 
     List<Tool> wireTools(final ToolRegistry toolRegistry, final List<Message> history, final List<Message> outbound) {
+        final var activations = new SkillToolActivations();
+        if (!history.isEmpty()) {
+            activations.refresh(history, mapper);
+        }
+        return wireTools(toolRegistry, history, outbound, activations);
+    }
+
+    List<Tool> wireTools(
+            final ToolRegistry toolRegistry,
+            final List<Message> history,
+            final List<Message> outbound,
+            final SkillToolActivations activations) {
         if (toolRegistry == null) {
             return List.of();
         }
@@ -1181,7 +1193,7 @@ public class AgentLoop {
                         || !configuration.skills().enabled()
                         || (toolCeiling != null && !toolCeiling.contains("skill"))
                 ? Set.<String>of()
-                : SkillToolActivations.retained(history, outbound, mapper);
+                : activations.retained(history, outbound, mapper);
         if (!active.isEmpty()
                 && (toolRegistry.tool("skill") == null
                         || !toolRegistry.tool("skill").usable(sessionWorkdir))) {
