@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.ui;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -965,7 +966,7 @@ class BestieKnowledgePageTest {
         assertTrue(BestieManagement.Action.ACCEPT.input());
         assertTrue(BestieManagement.Action.REJECT.input());
         try (final var support = new ArtifactTestSupport(directory);
-                final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage"));
+                final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt());
                 final var client = HttpClient.newHttpClient()) {
             final var records = new KnowledgeRecords(support.journal(), support.mapper());
             final var knowledge = new BestieKnowledgeService(records);

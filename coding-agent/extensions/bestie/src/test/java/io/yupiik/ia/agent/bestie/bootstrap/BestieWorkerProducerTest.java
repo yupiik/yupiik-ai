@@ -1314,7 +1314,7 @@ class BestieWorkerProducerTest {
     @Test
     void continuationAuthorityRejectsEditsToPinnedDependencies() throws Exception {
         final var file = root.resolve("configuration.json");
-        final var original = configureContinuation("");
+        final var original = configureContinuation("", true);
         try (final var container = container(new AtomicInteger(), false);
                 final var authority = container.lookup(AdmissionAuthority.class);
                 final var catalog = container.lookup(ConfigurationCatalog.class)) {
@@ -1438,7 +1438,8 @@ class BestieWorkerProducerTest {
         final var automation = "\"automations\":{\"hourly\":{\"enabled\":true,"
                 + "\"trigger\":{\"type\":\"interval\",\"anchor\":\"" + now.get() + "\",\"interval\":\"PT1H\"},"
                 + "\"action\":{\"type\":\"agent-task\",\"task\":\"review\"}}},";
-        final var original = configureContinuation(automation);
+        // Only the live workers and credential rotation need command sandbox qualification.
+        final var original = configureContinuation(automation, live || edit.equals("credential"));
         try (final var container = container(new AtomicInteger(), false);
                 final var authority = container.lookup(AdmissionAuthority.class);
                 final var catalog = container.lookup(ConfigurationCatalog.class);
@@ -1724,20 +1725,26 @@ class BestieWorkerProducerTest {
         }
     }
 
-    private String configureContinuation(final String automation) throws Exception {
-        configured(",\"credentials\":[\"publisher\"]");
+    private String configureContinuation(final String automation, final boolean withCredential) throws Exception {
+        configured(withCredential ? ",\"credentials\":[\"publisher\"]" : "");
         final var file = root.resolve("configuration.json");
-        final var configuration = Files.readString(file)
-                .replace("\"name\":\"reviewer\"", "\"name\":\"reviewer\",\"tools\":[\"bash\"]")
-                .replace("\"read\",\"glob\",\"grep\"", "\"bash\"")
-                .replace(
-                        "\"restrictions\":{\"tools\":[\"bash\"]}",
-                        "\"restrictions\":{\"tools\":[\"bash\"],\"credentials\":[\"publisher\"]}")
+        final var base = Files.readString(file)
                 .replace("Inspect tests.", "PRIVATE-PINNED-PROMPT")
                 .replace(
                         "\"limits\":{",
                         "\"continuation\":{\"maxInvocations\":3,\"minDelay\":\"PT1M\",\"defaultDelay\":\"PT2M\"},\"limits\":{")
-                .replace("\"bestie\":{", "\"bestie\":{" + automation + """
+                .replace("\"bestie\":{", "\"bestie\":{" + automation);
+        if (!withCredential) {
+            Files.writeString(file, base);
+            return base;
+        }
+        final var configuration = base.replace("\"name\":\"reviewer\"", "\"name\":\"reviewer\",\"tools\":[\"bash\"]")
+                .replace("\"read\",\"glob\",\"grep\"", "\"bash\"")
+                .replace(
+                        "\"restrictions\":{\"tools\":[\"bash\"]}",
+                        "\"restrictions\":{\"tools\":[\"bash\"],\"credentials\":[\"publisher\"]}")
+                .replace("\"bestie\":{", """
+                    "bestie":{
                     "credentialReferences":{"publisher":{"revision":"r1",
                       "configurationKey":"bestie.workerSecrets.publisher","environment":"PUBLISH_TOKEN",
                       "trustMode":"local-trust","enabled":true,"allowOutputDisclosure":true,

@@ -22,6 +22,7 @@ import io.yupiik.ia.agent.bestie.bootstrap.BestieProductProfile;
 import io.yupiik.ia.agent.bestie.bootstrap.BestieWorkerReportProducer;
 import io.yupiik.ia.agent.bestie.cli.BestieControllerCommand;
 import io.yupiik.ia.agent.bestie.cli.BestieServeCommand;
+import io.yupiik.ia.agent.bestie.configuration.CodecTestModule;
 import io.yupiik.ia.agent.bestie.execution.BudgetDenialHistory;
 import io.yupiik.ia.agent.bestie.execution.RunBudgetLedger;
 import io.yupiik.ia.agent.bestie.git.BestieGitPublicationLedger;
@@ -826,6 +827,43 @@ class BestieCoordinatorTest {
             assertEquals(generation, h.coordinator.task(run.id()).generation());
             assertEquals(charged, h.ledger.state(run.id()));
         }
+    }
+
+    // Exercise real coordinator accounting and completion without booting Fusion for each policy variation.
+    private static void finishInvocation(
+            final Harness h, final CoordinatorReceiptWorker workers, final TaskOutcome.Status status) {
+        final var attempts = workers.attempts();
+        assertEquals(1, attempts.size());
+        final var worker = attempts.getFirst();
+        assertTrue(worker.send(
+                        WorkerProtocol.Operation.REGISTER, h.journal.snapshot().revision(), null, null)
+                .allowed());
+        assertTrue(worker.account(
+                        WorkerProtocol.Operation.REQUEST, h.journal.snapshot().revision(), false, "request", 100, 20)
+                .allowed());
+        assertTrue(worker.account(
+                        WorkerProtocol.Operation.SETTLE, h.journal.snapshot().revision(), false, "request", 10, 5)
+                .allowed());
+        assertTrue(
+                worker.send(WorkerProtocol.Operation.TOOL, h.journal.snapshot().revision(), null, null)
+                        .allowed());
+        final var waiting = status == TaskOutcome.Status.WAITING;
+        final var outcome = waiting
+                ? new TaskOutcome(
+                        status,
+                        "Waiting for a condition",
+                        List.of(),
+                        List.of(),
+                        "checkpoint",
+                        "not-yet",
+                        h.clock.instant().plusSeconds(120).toString())
+                : new TaskOutcome(status, "Model-free fixture", List.of(), List.of(), null, null, null);
+        final var completion = new WorkerProtocol.Completion(
+                outcome, waiting ? Map.of("checkpoint", "PRIVATE-CHECKPOINT") : Map.of(), true, true);
+        assertTrue(worker.send(
+                        WorkerProtocol.Operation.COMPLETE, h.journal.snapshot().revision(), completion, null)
+                .allowed());
+        worker.qualifiedExit(0, true);
     }
 
     private static void reserveLostRequest(final Harness h, final CoordinatorReceiptWorker.Attempt worker) {
@@ -1726,7 +1764,8 @@ class BestieCoordinatorTest {
 
     @Test
     void controllerMaintenanceFailureDoesNotPreventOrReplayDispatch() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "complete")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "complete", 2, false, 3, workers)) {
             final var inbox = new InboxService(
                     h.journal, h.mapper, h.clock, new StaticReportSanitizer(value -> true), Duration.ofDays(7));
             final var failed = new AtomicBoolean(true);
@@ -1744,7 +1783,7 @@ class BestieCoordinatorTest {
                 controller.tick();
                 assertEquals(1, h.ledger.state(run.id()).invocations());
                 failed.set(false);
-                h.workers.onExit().get(15, TimeUnit.SECONDS);
+                finishInvocation(h, workers, TaskOutcome.Status.COMPLETED);
                 controller.tick();
                 assertEquals(RunStatus.SUCCEEDED, h.coordinator.task(run.id()).status());
                 assertEquals(1, h.ledger.state(run.id()).invocations());
@@ -1754,7 +1793,8 @@ class BestieCoordinatorTest {
 
     @Test
     void controllerDeliveryFailureRetainsCompletedExecutionAndSettledUsage() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "complete")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "complete", 2, false, 3, workers)) {
             final var reject = new InboxService(
                     h.journal, h.mapper, h.clock, new StaticReportSanitizer(value -> false), Duration.ofDays(7));
             try (final var controller = new BestieController(
@@ -1763,7 +1803,7 @@ class BestieCoordinatorTest {
                     1)) {
                 final var run = h.coordinator.runNow("cli", "delivery-failed", "audit", "task-v1", Map.of());
                 controller.tick();
-                h.workers.onExit().get(15, TimeUnit.SECONDS);
+                finishInvocation(h, workers, TaskOutcome.Status.COMPLETED);
                 assertEquals(
                         BestieRunDelivery.Status.FAILED,
                         controller.tick().deliveries().get(run.id()).status());
@@ -1832,12 +1872,13 @@ class BestieCoordinatorTest {
 
     @Test
     void concurrentDuplicateResumeReturnsTheCommittedReceiptWithoutAnotherInvocation() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "waiting");
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 3, workers);
                 final var second = h.service();
                 final var executor = Executors.newFixedThreadPool(2)) {
             final var run = h.coordinator.runNow("cli", "waiting", "audit", "task-v1", Map.of());
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             h.coordinator.tick();
             assertEquals(RunStatus.WAITING, h.coordinator.task(run.id()).status());
             // Both frontends must finish their optimistic read before either can commit.
@@ -1854,10 +1895,11 @@ class BestieCoordinatorTest {
     @Test
     @SuppressWarnings("try") // Publishing the fence requires holding the cross-process guard.
     void drainWinsWhileResumeAuthorityValidationIsPaused() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "resume-fence-"), "waiting")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 3, workers)) {
             final var run = h.coordinator.runNow("cli", "waiting", "audit", "task-v1", Map.of());
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             h.coordinator.tick();
             assertEquals(RunStatus.WAITING, h.coordinator.task(run.id()).status());
             final var entered = new CompletableFuture<Void>();
@@ -2240,10 +2282,11 @@ class BestieCoordinatorTest {
 
     @Test
     void exhaustedWaitingOutcomeFailsAfterExitAndRetainsItsCheckpoint() throws Exception {
-        try (final var h = new Harness(root, "waiting", 2, false, 1)) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 1, workers)) {
             final var admitted = h.coordinator.runNow("owner", "final-slot", "audit", "task-v1", Map.of());
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             final var finishing = h.coordinator.task(admitted.id());
             assertEquals(RunStatus.FINISHING, finishing.status());
             assertEquals("invocation-limit-exhausted", finishing.reason());
@@ -2264,13 +2307,14 @@ class BestieCoordinatorTest {
 
     @Test
     void waitingResumeCannotRenewOriginalAbsoluteLifetime() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "waiting")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 3, workers)) {
             final var run = h.coordinator.runNow("cli", "waiting", "audit", "task-v1", Map.of());
             final var records = new CoordinatorRecords(h.journal, h.mapper);
             final var originalSpec = records.read().state().runs().get(run.id()).spec();
             final var expiresAt = Instant.parse(originalSpec.budget().expiresAt());
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             h.coordinator.tick();
             final var waiting = h.coordinator.task(run.id());
             assertEquals(RunStatus.WAITING, waiting.status());
@@ -2321,12 +2365,13 @@ class BestieCoordinatorTest {
 
     @Test
     void cancellingWaitingPreventsContinuationAndReleasesClaimsWithoutRenewingPinsOrBudget() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "waiting")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 3, workers)) {
             final var run = h.coordinator.runNow("cli", "waiting", "audit", "task-v1", Map.of());
             final var records = new CoordinatorRecords(h.journal, h.mapper);
             final var originalSpec = records.read().state().runs().get(run.id()).spec();
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             h.coordinator.tick();
             final var waiting = h.coordinator.task(run.id());
             assertEquals(RunStatus.WAITING, waiting.status());
@@ -3311,7 +3356,8 @@ class BestieCoordinatorTest {
 
     @Test
     void deniedAdmissionAndStaleResumeDoNotConsumeInvocationOrProviderBudget() throws Exception {
-        try (final var h = new Harness(Files.createTempDirectory(root, "harness-"), "waiting")) {
+        final var workers = new CoordinatorReceiptWorker(root);
+        try (final var h = new Harness(root, "waiting", 2, false, 3, workers)) {
             h.denied.set(true);
             assertThrows(
                     BestieJournal.JournalException.class,
@@ -3320,7 +3366,7 @@ class BestieCoordinatorTest {
             h.denied.set(false);
             final var run = h.coordinator.runNow("cli", "allowed", "audit", "task-v1", Map.of());
             h.coordinator.tick();
-            h.workers.onExit().get(15, TimeUnit.SECONDS);
+            finishInvocation(h, workers, TaskOutcome.Status.WAITING);
             h.coordinator.tick();
             final var before = h.ledger.state(run.id());
             h.clock.advance(121);
@@ -3991,20 +4037,19 @@ class BestieCoordinatorTest {
             this.root = root.toRealPath();
             journal = new BestieJournal(this.root.resolve("state"));
             ledger = new RunBudgetLedger(journal, clock);
-            final var codecs = new FusionModule() {
+            final var codecs = new CodecTestModule() {
                 @Override
                 public BiPredicate<RuntimeContainer, FusionBean<?>> beanFilter() {
-                    return (runtime, bean) ->
-                            bean.type().getTypeName().startsWith("io.yupiik.fusion.json.serialization.JsonCodec<")
-                                            && (bean.type().getTypeName().contains("io.yupiik.ia.agent.bestie.")
-                                                    || bean.type()
-                                                            .getTypeName()
-                                                            .contains("io.yupiik.ia.agent.core.configuration."))
-                                    || bean.type() == JsonMapper.class
-                                    || bean.type() == Configuration.class
-                                    || bean.type() == RuntimeContainer.class
-                                    || bean.type() == EventSender.class
-                                    || bean instanceof ProvidedInstanceBean<?>;
+                    return (runtime, bean) -> isCodec(bean)
+                                    && (bean.type().getTypeName().contains("io.yupiik.ia.agent.bestie.")
+                                            || bean.type()
+                                                    .getTypeName()
+                                                    .contains("io.yupiik.ia.agent.core.configuration."))
+                            || bean.type() == JsonMapper.class
+                            || bean.type() == Configuration.class
+                            || bean.type() == RuntimeContainer.class
+                            || bean.type() == EventSender.class
+                            || bean instanceof ProvidedInstanceBean<?>;
                 }
 
                 @Override

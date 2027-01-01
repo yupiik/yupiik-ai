@@ -9,6 +9,7 @@ package io.yupiik.ia.agent.bestie.ui;
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.object;
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.yupiik.fusion.http.server.api.Request;
@@ -57,7 +58,7 @@ class BestieManagementEndpointsTest {
     @Test
     void logCorrelationLookupIsExactAndRequiresManagementAccess(@TempDir final Path home) {
         try (final var support = new UiTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"))) {
+                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt())) {
             final var correlation = BestieEvents.id("retained-run");
             final var lookups = new AtomicInteger();
             final var runs = new BestieManagement.Port() {
@@ -142,7 +143,8 @@ class BestieManagementEndpointsTest {
     void restoresAdmissionsOnlyWithManagementAuthorityAndExactConsent(@TempDir final Path home) throws Exception {
         final var route = "/api/bestie/service/admissions/";
         try (final var support = new UiTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"));
+                final var capabilities =
+                        new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"), testJwt());
                 final var client = HttpClient.newHttpClient()) {
             final var journal = new BestieJournal(home.resolve("state/journal"));
             final var gate = new ServiceAdmissionGate(home, journal, support.mapper());
@@ -226,7 +228,8 @@ class BestieManagementEndpointsTest {
     @Test
     void ownerUnblockRequiresExactOriginManagementAuthorityAndConfirmation(@TempDir final Path home) throws Exception {
         try (final var support = new UiTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"));
+                final var capabilities =
+                        new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"), testJwt());
                 final var client = HttpClient.newHttpClient()) {
             final var homeLookups = new AtomicInteger();
             final var gate =
@@ -359,7 +362,7 @@ class BestieManagementEndpointsTest {
     @SuppressWarnings("try") // Publishing the fixture fence requires home exclusion.
     void admissionResponsesExposeOnlyTypedDetails(@TempDir final Path home) throws Exception {
         try (final var support = new UiTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"))) {
+                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt())) {
             final var reason = AdmissionRejection.Reason.NETWORK_NOT_ALLOWED;
             final var sensitive = "network-not-allowed: token=private-value /private/workspace";
             final var gate = new ServiceAdmissionGate(home, support.journal(), support.mapper());
@@ -521,7 +524,8 @@ class BestieManagementEndpointsTest {
                         "yca.provider.providers.1.compaction.mode", "no_llm",
                         "yca.provider.providers.2.id", "external",
                         "yca.provider.providers.2.backgroundModelOverrides.compact.name", "$test/tiny"));
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"));
+                final var capabilities =
+                        new BestieAccessCapabilities(support.clock(), Set.of("manage", "configure"), testJwt());
                 final var client = HttpClient.newHttpClient()) {
             final var service = configuration.service(new BestieProductProfile(shared, baseFile, home, overlay));
             final var owner = new BestieManagement.Owner("owner");

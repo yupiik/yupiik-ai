@@ -7,6 +7,7 @@
 package io.yupiik.ia.agent.bestie.web;
 
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -64,7 +65,7 @@ class BestieForegroundEndpointsTest {
             lookups.incrementAndGet();
             throw new IllegalStateException("Optional runtime absent; secret must not escape");
         });
-        try (final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage"))) {
+        try (final var credentials = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt())) {
             final var issued = credentials.exchange(credentials.createPairing());
             final var token = "Bearer " + issued.accessCapability();
             final var adapter = BestieForegroundEndpoints.embedded(chat, credentials, mapper);
@@ -229,7 +230,7 @@ class BestieForegroundEndpointsTest {
         final var chat = new BestieForegroundChat(
                 new BestieForegroundReceipts(journal, mapper),
                 () -> fail("Invalid requests must not resolve the runtime"));
-        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"))) {
+        try (final var credentials = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt())) {
             final var token = "Bearer " + credentials.pair(credentials.createPairing());
             final var adapter = BestieForegroundEndpoints.embedded(chat, credentials, mapper);
             final var endpoint = Endpoint.of(request -> true, adapter::handle);

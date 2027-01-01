@@ -12,10 +12,10 @@ import io.yupiik.fusion.framework.api.RuntimeContainer;
 import io.yupiik.fusion.framework.api.configuration.Configuration;
 import io.yupiik.fusion.framework.api.container.FusionBean;
 import io.yupiik.fusion.framework.api.container.FusionListener;
-import io.yupiik.fusion.framework.api.container.FusionModule;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.fusion.json.serialization.JsonCodec;
+import io.yupiik.ia.agent.bestie.configuration.CodecTestModule;
 import io.yupiik.ia.agent.bestie.report.StaticReportSanitizer;
 import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.event.EventSender;
@@ -37,7 +37,7 @@ public final class UiTestSupport implements AutoCloseable {
         Instance<JsonMapper> acquired = null;
         try {
             started = ConfiguringContainer.of()
-                    .register(new FusionModule() {
+                    .register(new CodecTestModule() {
                         @Override
                         public BiPredicate<RuntimeContainer, FusionBean<?>> beanFilter() {
                             return (runtime, bean) ->

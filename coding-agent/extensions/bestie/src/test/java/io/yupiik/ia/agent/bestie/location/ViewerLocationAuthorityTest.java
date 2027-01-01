@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.location;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.junit.jupiter.api.Assertions.*;
@@ -302,7 +303,12 @@ class ViewerLocationAuthorityTest {
                                 : null;
                     }
                 }),
-                support.clock());
+                support.clock(),
+                null,
+                false,
+                null,
+                null,
+                testJwt());
     }
 
     private JreHttpServer server(final int port, final Function<Request, Response> reply) {

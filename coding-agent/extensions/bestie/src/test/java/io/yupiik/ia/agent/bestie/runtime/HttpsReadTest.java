@@ -153,6 +153,9 @@ class HttpsReadTest {
             final var child = new ProcessBuilder(
                             Path.of(System.getProperty("java.home"), "bin", "java")
                                     .toString(),
+                            "-XX:TieredStopAtLevel=1",
+                            "-XX:ActiveProcessorCount=2",
+                            "-XX:+UseSerialGC",
                             "-Djavax.net.ssl.trustStore=" + trustStore,
                             "-Djavax.net.ssl.trustStorePassword=" + password,
                             "-cp",
@@ -191,11 +194,15 @@ class HttpsReadTest {
         final Runnable authorized = () -> {};
         final var length = TEXT.getBytes(UTF_8).length;
         try (final var caller = Executors.newVirtualThreadPerTaskExecutor();
-                final var transport = new RestrictedHttps(config)) {
+                final var transport = new RestrictedHttps(config);
+                final var otherReader = new HttpsRead()) {
             final var client = transport.shared();
             assertSame(client, transport.shared());
             assertFalse(transport.trustId().isEmpty());
             final var read = new HttpsRead();
+            // Exercise the long body deadline concurrently with cancellation on the same client.
+            final var slow = caller.submit(
+                    () -> otherReader.get(client, origin + "/slow-success", null, authorized, 100, 25, length));
             final Future<String> closing;
             try (read) {
                 assertEquals(TEXT, read.get(client, origin + "/chunked", null, authorized, 25, 5, length));
@@ -259,13 +266,11 @@ class HttpsReadTest {
             }
             assertNull(closing.get(2, SECONDS));
             assertNull(read.get(client, origin + "/unexpected", TOKEN, authorized, 25, 5, 64));
-            try (final var otherReader = new HttpsRead()) {
-                assertEquals(TOKEN, otherReader.get(client, origin + "/echo", null, authorized, 25, 5, 64));
-                assertEquals(
-                        TEXT,
-                        otherReader.get(client, origin + "/slow-success", null, authorized, 100, 25, length),
-                        "a response body may complete after ten seconds when its effective timeout is higher");
-            }
+            assertEquals(
+                    TEXT,
+                    slow.get(30, SECONDS),
+                    "a response body may complete after ten seconds when its effective timeout is higher");
+            assertEquals(TOKEN, otherReader.get(client, origin + "/echo", null, authorized, 25, 5, 64));
         }
     }
 
