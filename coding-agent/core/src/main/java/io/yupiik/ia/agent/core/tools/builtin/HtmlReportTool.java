@@ -58,7 +58,7 @@ public class HtmlReportTool implements EmbeddedTool {
     public Map<String, Object> schema() {
         return Schemas.object(
                 Map.of(
-                        "path", str("Output .html file path, absolute or relative to the working directory."),
+                        "path", Map.of("type", "string"),
                         "content", str("Report content in Markdown with Markdoc widgets.")),
                 "path",
                 "content");

@@ -35,7 +35,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -49,11 +48,16 @@ class HtmlReportToolTest {
         assertFalse(tool.readonly());
         assertEquals("Write an HTML report. First load the html-report skill.", tool.description(root));
         final var schema = tool.schema();
+        assertEquals("object", schema.get("type"));
         assertEquals(List.of("path", "content"), schema.get("required"));
-        final var props = (Map<?, ?>) schema.get("properties");
-        assertEquals(Set.of("path", "content"), props.keySet());
-        assertEquals("string", ((Map<?, ?>) props.get("path")).get("type"));
-        assertEquals("string", ((Map<?, ?>) props.get("content")).get("type"));
+        assertEquals(
+                Map.of(
+                        "path", Map.of("type", "string"),
+                        "content",
+                                Map.of(
+                                        "type", "string",
+                                        "description", "Report content in Markdown with Markdoc widgets.")),
+                schema.get("properties"));
     }
 
     @Test
