@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -60,7 +61,7 @@ class BestieReportViewerTest {
     void separatelyPairedOwnerReadsSharedReportWithExactOriginExpiryAndNoManagementAuthority() throws Exception {
         try (final var support = new ArtifactTestSupport(directory);
                 final var client = client();
-                final var management = new BestieAccessCapabilities(support.clock(), Set.of("manage"))) {
+                final var management = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt())) {
             final var reports = support.reports(directory.resolve("reports"), ArtifactTestSupport.budget());
             final var context = new ReportService.Context("task", "run", "invocation-1", "attempt", "definition-v1");
             final var reference =
@@ -534,7 +535,12 @@ class BestieReportViewerTest {
                 support.mapper(),
                 new BestieManagement.Owner("private-owner"),
                 resources(),
-                support.clock());
+                support.clock(),
+                null,
+                false,
+                null,
+                null,
+                testJwt());
     }
 
     private BestieUiResources resources() {

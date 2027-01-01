@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.web;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static io.yupiik.ia.agent.bestie.knowledge.BestieKnowledgeTestSupport.testAdapter;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -112,7 +113,7 @@ class BestieForegroundTaskFeedbackHttpTest {
                 final var bus = new SubagentDeliveryBus();
                 final var executor = Executors.newVirtualThreadPerTaskExecutor();
                 final var evidence = new TaskToolEvidence();
-                final var credentials = new BestieAccessCapabilities(clock, Set.of("manage"));
+                final var credentials = new BestieAccessCapabilities(clock, Set.of("manage"), testJwt());
                 final var http = HttpClient.newBuilder()
                         .proxy(ProxySelector.of(null))
                         .version(HttpClient.Version.HTTP_1_1)

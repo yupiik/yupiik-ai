@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.location;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.nio.charset.StandardCharsets.US_ASCII;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -107,7 +108,8 @@ class ReportLocationJoinedTest {
                     final var management = container.lookup(BestieManagement.class);
                     final var owner = container.lookup(BestieManagement.Owner.class);
                     final var locations = container.lookup(ViewerLocationAuthority.class);
-                    final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"));
+                    final var capabilities =
+                            new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt());
                     final var server = new BestieManagementHttpServer(
                             "127.0.0.1",
                             0,
@@ -375,7 +377,12 @@ class ReportLocationJoinedTest {
                 support.mapper(),
                 owner,
                 resources(),
-                support.clock());
+                support.clock(),
+                null,
+                false,
+                null,
+                null,
+                testJwt());
     }
 
     private HttpResponse<String> send(

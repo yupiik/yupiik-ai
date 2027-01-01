@@ -7,6 +7,7 @@
 package io.yupiik.ia.agent.bestie.ui;
 
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -96,7 +97,7 @@ class BestieReportPageTest {
     @Test
     void authenticatedProductionPortDeletesWithCasAndExactDurableReplay(@TempDir final Path home) throws Exception {
         try (final var support = new ArtifactTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"));
+                final var capabilities = new BestieAccessCapabilities(support.clock(), Set.of("manage"), testJwt());
                 final var client = HttpClient.newHttpClient()) {
             final var reports = support.reports(home, ArtifactTestSupport.budget());
             final var report = ReportPrivacyTestSupport.publish(support, reports, home, "publish-one");

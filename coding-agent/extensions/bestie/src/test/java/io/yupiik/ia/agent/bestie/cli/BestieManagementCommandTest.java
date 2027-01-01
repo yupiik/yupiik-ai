@@ -7,6 +7,7 @@
 package io.yupiik.ia.agent.bestie.cli;
 
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static org.junit.jupiter.api.Assertions.*;
 
 import io.yupiik.fusion.cli.CliAwaiter;
@@ -69,8 +70,8 @@ class BestieManagementCommandTest {
             final var owner = new BestieManagement.Owner("canonical-owner");
             // Test-only unavailable ports prove this command never discovers ordinary YCA RPC.
             final var management = new BestieManagement(Map.of());
-            try (final var capabilities =
-                            new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage", "rpc", "stream"));
+            try (final var capabilities = new BestieAccessCapabilities(
+                            Clock.systemUTC(), Set.of("manage", "rpc", "stream"), testJwt());
                     final var container = ConfiguringContainer.of()
                             .register(streams)
                             .register(overrides(
@@ -276,7 +277,7 @@ class BestieManagementCommandTest {
     @Test
     void invalidBindingFailsBeforeIssuingPairing(@TempDir final Path home) {
         try (final var support = new ArtifactTestSupport(home);
-                final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+                final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt());
                 final var container =
                         ConfiguringContainer.of().disableAutoDiscovery(true).start()) {
             for (final var host : List.of("0.0.0.0", "localhost", "192.0.2.1")) {
@@ -299,7 +300,7 @@ class BestieManagementCommandTest {
     void missingCanonicalOwnerFailsClosedDuringFusionCommandCreation(@TempDir final Path home) {
         final var args = arguments(home);
         args.addAll(List.of("--port", "0"));
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt());
                 final var container = ConfiguringContainer.of()
                         .register(streams)
                         .register(overrides(

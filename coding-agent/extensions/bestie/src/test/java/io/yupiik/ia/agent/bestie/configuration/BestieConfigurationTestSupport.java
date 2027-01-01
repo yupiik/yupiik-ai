@@ -12,7 +12,6 @@ import io.yupiik.fusion.framework.api.RuntimeContainer;
 import io.yupiik.fusion.framework.api.configuration.Configuration;
 import io.yupiik.fusion.framework.api.container.FusionBean;
 import io.yupiik.fusion.framework.api.container.FusionListener;
-import io.yupiik.fusion.framework.api.container.FusionModule;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
 import io.yupiik.fusion.json.JsonMapper;
@@ -22,10 +21,16 @@ import io.yupiik.ia.agent.bestie.storage.BestieJournal;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.event.EventSender;
 import io.yupiik.ia.agent.core.wiring.ProviderManager;
+import java.io.IOException;
 import java.lang.reflect.ParameterizedType;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
 
@@ -37,14 +42,47 @@ public final class BestieConfigurationTestSupport implements AutoCloseable {
     private final Map<Path, BestieJournal> journals = new ConcurrentHashMap<>();
 
     public static BestieJwtConfiguration statefulJwt() {
+        return jwt(false);
+    }
+
+    public static BestieJwtConfiguration testJwt() {
+        return jwt(BestieJwtConfiguration.DEFAULT_STATELESS);
+    }
+
+    private static BestieJwtConfiguration jwt(final boolean stateless) {
         final var defaults = new BestieJwtConfiguration();
         return new BestieJwtConfiguration(
-                defaults.issuer(),
+                defaults.issuer() + "-" + UUID.randomUUID(),
                 defaults.algorithm(),
                 defaults.accessLifetime(),
                 defaults.refreshLifetime(),
-                false,
-                "");
+                stateless,
+                SigningKey.FILE);
+    }
+
+    // Generate once per test JVM; distinct issuers isolate stateless tokens between fixtures.
+    private static final class SigningKey {
+        private static final String FILE = create();
+
+        private static String create() {
+            try {
+                final var generator = KeyPairGenerator.getInstance("RSA");
+                generator.initialize(2048);
+                final var key = generator.generateKeyPair().getPrivate().getEncoded();
+                final var path = Files.createTempFile("bestie-test-", ".pem");
+                path.toFile().deleteOnExit();
+                final var fence = "-".repeat(5);
+                final var label = " PRIVATE" + " KEY";
+                Files.writeString(
+                        path,
+                        fence + "BEGIN" + label + fence + '\n'
+                                + Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(key) + '\n'
+                                + fence + "END" + label + fence + '\n');
+                return path.toAbsolutePath().toString();
+            } catch (final IOException | GeneralSecurityException e) {
+                throw new IllegalStateException(e);
+            }
+        }
     }
 
     public BestieConfigurationTestSupport() {
@@ -53,7 +91,7 @@ public final class BestieConfigurationTestSupport implements AutoCloseable {
 
     public BestieConfigurationTestSupport(final Map<String, String> values) {
         container = ConfiguringContainer.of()
-                .register(new FusionModule() {
+                .register(new CodecTestModule() {
                     @Override
                     public BiPredicate<RuntimeContainer, FusionBean<?>> beanFilter() {
                         return (runtime, bean) -> bean.type() == CodingAgentConfiguration.class

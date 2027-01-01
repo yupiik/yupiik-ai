@@ -8,6 +8,7 @@ package io.yupiik.ia.agent.bestie.web;
 
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationDocument.parse;
 import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.statefulJwt;
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -186,7 +187,7 @@ class BestieManagementHttpServerTest {
 
     @Test
     void servesBestieShellOnDirectNavigationWithoutMaskingNotFound() throws Exception {
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt());
                 final var server = server(0, capabilities, mapper);
                 final var client = HttpClient.newHttpClient()) {
             server.start();
@@ -240,7 +241,7 @@ class BestieManagementHttpServerTest {
 
     @Test
     void exactHostAndOriginGuardCoversPairingAssetsManagementAndUnmatchedPaths() throws Exception {
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"));
+        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt());
                 final var server = server(0, capabilities, mapper);
                 final var client = HttpClient.newHttpClient()) {
             server.start();
@@ -286,7 +287,8 @@ class BestieManagementHttpServerTest {
 
     @Test
     void capabilityCeilingIsNotBroadenedByComposition() throws Exception {
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("rpc", "stream"));
+        try (final var capabilities =
+                        new BestieAccessCapabilities(Clock.systemUTC(), Set.of("rpc", "stream"), testJwt());
                 final var server = server(0, capabilities, mapper);
                 final var client = HttpClient.newHttpClient()) {
             server.start();
@@ -310,7 +312,7 @@ class BestieManagementHttpServerTest {
     @Test
     @SuppressWarnings("try") // Explicit close calls are the lifecycle behavior under test.
     void explicitLifecycleDoesNotBindDuringConstructionAndLeavesCallerCapabilitiesOpen() throws Exception {
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"))) {
+        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt())) {
             try (final var occupied = new ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"));
                     final var unstarted = server(occupied.getLocalPort(), capabilities, mapper)) {
                 assertThrows(IllegalStateException.class, unstarted::port);
@@ -351,7 +353,7 @@ class BestieManagementHttpServerTest {
     @Test
     @SuppressWarnings("try") // A failed listener must also tolerate explicit idempotent shutdown.
     void rejectsUnsafeBindingsAndFailedStartCannotRestart() throws Exception {
-        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"))) {
+        try (final var capabilities = new BestieAccessCapabilities(Clock.systemUTC(), Set.of("manage"), testJwt())) {
             for (final var host : List.of("0.0.0.0", "::", "localhost", "example.test", "127.0.0.2", "")) {
                 assertThrows(
                         IllegalArgumentException.class,

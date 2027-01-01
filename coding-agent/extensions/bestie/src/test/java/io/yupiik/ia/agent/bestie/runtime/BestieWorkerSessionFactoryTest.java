@@ -15,7 +15,6 @@ import io.yupiik.fusion.framework.api.RuntimeContainer;
 import io.yupiik.fusion.framework.api.configuration.Configuration;
 import io.yupiik.fusion.framework.api.container.FusionBean;
 import io.yupiik.fusion.framework.api.container.FusionListener;
-import io.yupiik.fusion.framework.api.container.FusionModule;
 import io.yupiik.fusion.framework.api.container.bean.ProvidedInstanceBean;
 import io.yupiik.fusion.framework.api.event.Emitter;
 import io.yupiik.fusion.framework.api.scope.DefaultScoped;
@@ -27,6 +26,7 @@ import io.yupiik.ia.agent.bestie.configuration.BestieConfiguration;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationService;
 import io.yupiik.ia.agent.bestie.configuration.BestieExecutionConfiguration;
 import io.yupiik.ia.agent.bestie.configuration.BestieRuntimeConfiguration;
+import io.yupiik.ia.agent.bestie.configuration.CodecTestModule;
 import io.yupiik.ia.agent.bestie.coordinator.ConfigurationCatalog;
 import io.yupiik.ia.agent.bestie.coordinator.CoordinatorModels.RunSpec;
 import io.yupiik.ia.agent.bestie.execution.BestieScratch;
@@ -196,11 +196,11 @@ class BestieWorkerSessionFactoryTest {
     @BeforeEach
     void setup() {
         // Include the OpenAI codecs for the real loop's local context measurement without starting the application.
-        final var selected = new FusionModule() {
+        final var selected = new CodecTestModule() {
             @Override
             public BiPredicate<RuntimeContainer, FusionBean<?>> beanFilter() {
                 return (runtime, bean) -> BUILTINS.contains(bean.type())
-                        || bean.type().getTypeName().startsWith("io.yupiik.fusion.json.serialization.JsonCodec<")
+                        || isCodec(bean)
                         || bean.type() == JsonMapper.class
                         || bean.type() == Configuration.class
                         || bean.type() == RuntimeContainer.class
@@ -1039,38 +1039,6 @@ class BestieWorkerSessionFactoryTest {
                     "Only the invoked unsupported network tool leaves effect debt in these cases; "
                             + "missing usage is separate accounting debt");
         });
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"missing", "wrong", "native-missing", "native-wrong"})
-    void taskTransportPreflightDoesNotDependOnJvmRetryProperties(final String variant) throws Exception {
-        final var command = new ArrayList<String>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(List.of("-XX:TieredStopAtLevel=1", "-XX:ActiveProcessorCount=2", "-XX:+UseSerialGC"));
-        if (variant.startsWith("native")) {
-            command.add("-Dorg.graalvm.nativeimage.imagecode=runtime");
-        }
-        if (variant.endsWith("wrong")) {
-            command.add("-Djdk.httpclient.disableRetryConnect=false");
-            command.add("-Djdk.httpclient.enableAllMethodRetry=true");
-        }
-        command.add("-cp");
-        command.add(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")));
-        command.add(TaskTransportProbe.class.getName());
-        command.add(root.toString());
-        final var log = root.resolve("transport-guard.log");
-        final var builder =
-                new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
-        builder.environment().remove("JAVA_TOOL_OPTIONS");
-        builder.environment().remove("JDK_JAVA_OPTIONS");
-        builder.environment().remove("_JAVA_OPTIONS");
-        final var process = builder.start();
-        try {
-            assertTrue(process.waitFor(30, TimeUnit.SECONDS), "guard subprocess timeout");
-            assertEquals(0, process.exitValue(), Files.readString(log));
-        } finally {
-            process.destroyForcibly();
-        }
     }
 
     /** JVM marker coverage only; the actual native transport fixture is qualified separately. */

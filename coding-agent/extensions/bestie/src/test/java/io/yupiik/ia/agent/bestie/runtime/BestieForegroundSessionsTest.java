@@ -6,6 +6,7 @@
  */
 package io.yupiik.ia.agent.bestie.runtime;
 
+import static io.yupiik.ia.agent.bestie.configuration.BestieConfigurationTestSupport.testJwt;
 import static io.yupiik.ia.agent.bestie.knowledge.BestieKnowledgeTestSupport.testAdapter;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -31,6 +32,7 @@ import io.yupiik.ia.agent.bestie.cli.BestieForegroundFrontend;
 import io.yupiik.ia.agent.bestie.configuration.BestieConfigurationService;
 import io.yupiik.ia.agent.bestie.configuration.BestieExecutionConfiguration;
 import io.yupiik.ia.agent.bestie.configuration.BestieRuntimeConfiguration;
+import io.yupiik.ia.agent.bestie.configuration.CodecTestModule;
 import io.yupiik.ia.agent.bestie.coordinator.AdmissionAuthority;
 import io.yupiik.ia.agent.bestie.coordinator.BestieCoordinator;
 import io.yupiik.ia.agent.bestie.coordinator.ConfigurationCatalog;
@@ -223,16 +225,15 @@ class BestieForegroundSessionsTest {
     void setup(final TestInfo test) throws Exception {
         container = ConfiguringContainer.of()
                 .register(streams)
-                .register(new FusionModule() {
+                .register(new CodecTestModule() {
                     @Override
                     public BiPredicate<RuntimeContainer, FusionBean<?>> beanFilter() {
-                        return (runtime, bean) ->
-                                bean.type().getTypeName().startsWith("io.yupiik.fusion.json.serialization.JsonCodec<")
-                                        || bean.type() == JsonMapper.class
-                                        || bean.type() == Configuration.class
-                                        || bean.type() == RuntimeContainer.class
-                                        || bean.type() == EventSender.class
-                                        || bean instanceof ProvidedInstanceBean<?>;
+                        return (runtime, bean) -> isCodec(bean)
+                                || bean.type() == JsonMapper.class
+                                || bean.type() == Configuration.class
+                                || bean.type() == RuntimeContainer.class
+                                || bean.type() == EventSender.class
+                                || bean instanceof ProvidedInstanceBean<?>;
                     }
 
                     @Override
@@ -3424,7 +3425,7 @@ class BestieForegroundSessionsTest {
         final var service = foregroundConfiguration();
         try (final var executor = Executors.newVirtualThreadPerTaskExecutor();
                 final var composition = foregroundContainer(service, new TurnRunner(noIndexing(), executor, null));
-                final var capabilities = new BestieAccessCapabilities(clock, Set.of("manage"));
+                final var capabilities = new BestieAccessCapabilities(clock, Set.of("manage"), testJwt());
                 final var http = HttpClient.newHttpClient()) {
             composition
                     .getBeans()
