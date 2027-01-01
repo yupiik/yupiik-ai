@@ -208,6 +208,18 @@
                 <resource>
                   <pattern>io/yupiik/ia/agent/core/notifications/.*\.png</pattern>
                 </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/report/report\.css</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/report/tables\.js</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/report/charts\.js</pattern>
+                </resource>
+                <resource>
+                  <pattern>io/yupiik/ia/agent/core/skills/do_html_report/SKILL\.md</pattern>
+                </resource>
                 <!-- parser .class bytes for the spawned-JVM native parse: SpawnedJvmGraphParser assembles these into a
                      throwaway jar at runtime (no jars embedded). Patterns are component-scoped (.* does not cross /), so
                      each sub-package needed by ParserClassSet is listed explicitly; ParserClassSet.CLASSES selects the

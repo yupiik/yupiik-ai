@@ -77,6 +77,25 @@ class SandboxToolEnforcementTest {
     }
 
     @Test
+    void htmlReportUsesTheFileWriteSandbox(
+            @Fusion final HtmlReportTool tool, @Fusion final ToolExecutionService service) throws IOException {
+        try (final var sandbox = new TestSandbox(root)) {
+            final var context = ToolContext.empty(root, sandbox);
+            final var content = "# Report\n\nContent";
+            final var allowed =
+                    service.execute(tool, Map.of("path", "allowed/report.html", "content", content), context);
+            assertTrue(allowed.success(), allowed.output());
+            assertTrue(Files.isRegularFile(root.resolve("allowed/report.html")));
+
+            final var deniedArgs = Map.<String, Object>of("path", "denied/report.html", "content", content);
+            final var denied = assertThrows(SecurityException.class, () -> tool.execute(deniedArgs, context));
+            assertTrue(denied.getMessage().contains("Sandbox write denied"), denied.getMessage());
+            assertTrue(service.execute(tool, deniedArgs, context).error());
+            assertFalse(Files.exists(root.resolve("denied")));
+        }
+    }
+
+    @Test
     void explicitAbsolutePathsAndMissingTargetsCannotBypassChecks(@TempDir final Path outside) throws IOException {
         Files.writeString(outside.resolve("secret.txt"), "secret");
         try (final var sandbox = new TestSandbox(root)) {

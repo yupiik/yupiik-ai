@@ -14,6 +14,7 @@
   <modules>
     <module>acp</module>
     <module>git-proxy</module>
+    <module>html-report</module>
     <module>maven-repository-indexer-parent</module>
     <module>simple-maven-resolver</module>
     <module>skillsjar</module>

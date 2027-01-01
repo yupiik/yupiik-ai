@@ -15,6 +15,7 @@
  */
 package io.yupiik.ia.agent.core.tools.builtin;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.yupiik.fusion.testing.Fusion;
@@ -24,12 +25,14 @@ import io.yupiik.ia.agent.core.configuration.ConfigurationTestModule;
 import io.yupiik.ia.agent.core.maven.MavenRepositoryKnowledgeService;
 import io.yupiik.ia.agent.core.maven.MavenRepositoryKnowledgeServiceTest.StubLlm;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
+import io.yupiik.ia.agent.core.tools.ToolCategory;
 import io.yupiik.ia.agent.core.tools.ToolContext;
 import io.yupiik.maven.knowledge.Gav;
 import io.yupiik.maven.knowledge.write.KnowledgeWriter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -69,6 +72,13 @@ class MavenKnowledgeContentToolTest {
                 final var service = new MavenRepositoryKnowledgeService(configuration, new StubLlm(), executor, null);
                 final var content = new MavenKnowledgeContentTool(service);
                 final var index = new MavenRepositoryKnowledgeTool(service);
+                assertEquals(ToolCategory.READ, content.category());
+                assertEquals(List.of("gav"), content.schema().get("required"));
+                assertEquals(ToolCategory.EDIT, index.category());
+                final var indexSchema = index.schema();
+                final var indexProps = (Map<?, ?>) indexSchema.get("properties");
+                assertEquals(List.of("operation"), indexSchema.get("required"));
+                assertEquals(List.of("index"), ((Map<?, ?>) indexProps.get("operation")).get("enum"));
                 final var context = new ToolContext(
                         "session",
                         null,

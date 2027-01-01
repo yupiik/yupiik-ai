@@ -1,0 +1,134 @@
+= Generate an HTML report
+:minisite-breadcrumb: Home[../index.html] > Tools[../tools.html] > HTML reports
+:minisite-nav-prev-link: ../tools.html
+:minisite-nav-prev-label: Tools
+
+Ask YCA to turn your data into an HTML report you can open in a browser.
+The built-in `do_html_report` tool needs no Node.js installation or custom tool configuration.
+You can also render a report from Java without running YCA.
+
+== Ask YCA to write a report
+
+. In a BUILD session with skills enabled, ask the agent to compare two environments:
++
+
+[source,text]
+----
+Use the do_html_report skill to write an HTML report to deployment.html.
+Under Test, show 2 failed checks and a latency table: api took 10 ms and web took 2 ms.
+Under Prod, show 0 failed checks.
+----
+
+. Check that the agent loads the bundled `do_html_report` skill and then calls the tool of the same name.
+The skill opts in with `as_tool: true`; the schema is defined by the built-in tool, not by `SKILL.md`.
+You do not need to create the skill or call the tool yourself.
+. Open `deployment.html` from the session's working directory and check that the latency table appears under Test, before Prod.
+Select the latency column heading to sort, enter `api` in *Search table* to filter the rows, or select *Collapse table* to hide them.
+
+If YCA cannot create the report, check that it can load the skill and that the session permits file writes to the destination.
+Loading the skill does not bypass PLAN mode, agent restrictions, xref:permissions.adoc[tool permissions] or sandbox checks.
+To disable the tool, add `do_html_report` to `tools.builtin.disabledTools` in your xref:../configuration.adoc[configuration].
+
+== Write report content
+
+Pass the Markdown source as `content` and an absolute or workdir-relative `.html` filename as `path`.
+The tool creates or overwrites the file under the same rules as `write_file`.
+For example, the prompt above could produce this tool input:
+
+[source,json]
+----
+{
+  "path": "deployment.html",
+  "content": "# Deployment\n\n## Test\n\n{% kpis %}\nFailed checks:danger | 2\n{% /kpis %}\n\n| Service | Latency (ms) |\n| --- | ---: |\n| api | 10 |\n| web | 2 |\n\n## Prod\n\n{% kpis %}\nFailed checks:success | 0\n{% /kpis %}\n"
+}
+----
+
+Use the first top-level H1 (`# Deployment`) for the report title and H2 headings (`## Test`) to start sections.
+Without a non-blank H1 title, the title is `Report`.
+The renderer supports CommonMark, including ordered and unordered lists, and GitHub Flavored Markdown (GFM) tables.
+Markdown tables use a header separator row and get sort, filter and collapse controls when browser JavaScript is enabled.
+Raw HTML is escaped, and images are rendered as alt text rather than loaded.
+
+=== Add KPI cards and charts
+
+Reports support a small, report-specific Markdoc subset: `kpis`, `bar`, `line` and `pie`.
+Put the opening and matching closing tags on separate lines, with one data row per line between them.
+Do not nest widgets or use Markdoc expressions.
+Widget rows are plain text, not Markdown.
+Outer pipes are optional, and `\|` inserts a literal pipe in a cell.
+
+A `kpis` block has no header: each row is `Label | value`.
+Append `:success`, `:danger`, `:warning` or `:info` to the label to style the card, as in `Failed checks:danger | 2`.
+Omit the suffix for neutral styling.
+
+A chart needs a double-quoted `title` on the opening tag, a header row and at least one data row.
+Unlike Markdown tables, chart rows do not use a separator row.
+The first column holds labels and the remaining columns hold finite numbers.
+Bar and line charts allow multiple numeric series; pie charts require exactly two columns (one label and one value).
+For a pie plot, use non-negative values with at least one positive value.
+
+[source,text]
+----
+{% bar title="Service latency (ms)" %}
+Service | Test | Prod
+api | 10 | 8
+web | 2 | 2
+{% /bar %}
+
+{% line title="Deployment duration (s)" %}
+Run | Duration
+1 | 25
+2 | 21
+{% /line %}
+
+{% pie title="Traffic by service" %}
+Service | Requests
+api | 75
+web | 25
+{% /pie %}
+----
+
+Reports without charts work offline with inline JavaScript.
+Only chart reports can load ECharts 6.1.0 from cdnjs, with a pinned Subresource Integrity hash.
+When a chart renders, open *Chart data* for the accessible data table.
+If the chart cannot render, the table is still visible, including offline or with JavaScript disabled.
+
+== Render the same data in a Java application
+
+Add the `html-report` library to your Maven project using the version of Yupiik AI you consume:
+
+[source,xml]
+----
+<dependency>
+  <groupId>io.yupiik.ai</groupId>
+  <artifactId>html-report</artifactId>
+  <version>${yupiik-ai.version}</version>
+</dependency>
+----
+
+The library has no dependency on the coding agent core.
+Save the report source (the decoded `content` string, not the tool JSON) as `deployment.md`.
+Save this class as `Deployment.java` and run its `main` method with the dependency on your classpath and `deployment.md` in the working directory:
+
+[source,java]
+----
+import io.yupiik.ia.agent.report.HtmlReport;
+import io.yupiik.ia.agent.report.HtmlReportRenderer;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class Deployment {
+    public static void main(final String[] args) throws IOException {
+        final var content = Files.readString(Path.of("deployment.md"));
+        final var html = new HtmlReportRenderer().render(new HtmlReport(content));
+        Files.writeString(Path.of("deployment.html"), html);
+    }
+}
+----
+
+Open `deployment.html` to verify the same Test and Prod sections.
+The renderer returns HTML; the caller chooses where to write it.
+In a Fusion application, inject `HtmlReportRenderer` instead of constructing it.
+
+To set up your own executable with a matching skill, see xref:custom-tool-nodejs.adoc[Set up a Node.js custom tool].

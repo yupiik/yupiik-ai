@@ -11,6 +11,7 @@ yca's built-in tools let the agent inspect and edit files, search a codebase, ru
 
 * Inspect files with read, directory listing, glob and grep tools.
 * Apply changes with writing, editing and patch tools.
+* Turn Markdown and data into a standalone file with xref:html-report.adoc[Generate an HTML report].
 * Run builds and other commands with `bash`.
 * Track work with xref:todo-guidance.adoc[todos] and save cross-session facts in xref:memory.adoc[memory].
 

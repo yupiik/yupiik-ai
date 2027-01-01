@@ -15,6 +15,7 @@
  */
 package io.yupiik.ia.agent.core.tools.builtin;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -119,6 +120,27 @@ class ListSubagentOptionsToolTest {
             assertTrue(result.output().contains("review-model"), result.output());
             assertFalse(result.output().contains("Full review instructions"), result.output());
             assertFalse(result.output().contains("tester"), result.output());
+        }
+
+        @Test
+        void advertisesKindsAndPreservesRequestedFilters(final JsonMapper mapper) {
+            ListSubagentOptionsToolTest.this.mapper = mapper;
+            final var tool = tool(configuration);
+            final var schema = tool.schema();
+            final var props = (Map<?, ?>) schema.get("properties");
+            assertEquals(List.of("agents", "models", "all"), ((Map<?, ?>) props.get("kind")).get("enum"));
+            assertEquals(List.of(), schema.get("required"));
+
+            final var result = execute(tool, Map.of("provider", "default", "query", "REVIEW", "limit", 1));
+            assertTrue(result.success(), result.output());
+            assertTrue(result.output().contains("$default/review-model"), result.output());
+            assertTrue(result.output().contains("\"limit\":1"), result.output());
+            assertFalse(result.output().contains("reviewer"), result.output());
+            assertFalse(result.output().contains("parent-model"), result.output());
+
+            final var agents = execute(tool, Map.of("kind", "agents", "provider", "default", "query", "REVIEW"));
+            assertTrue(agents.success(), agents.output());
+            assertTrue(agents.output().contains("reviewer"), agents.output());
         }
     }
 

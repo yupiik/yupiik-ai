@@ -40,6 +40,8 @@ import io.yupiik.ia.agent.core.shell.ShellEnv;
 import io.yupiik.ia.agent.core.shell.ShellSession;
 import io.yupiik.ia.agent.core.shell.ToolOutputVisibility;
 import io.yupiik.ia.agent.core.shell.TurnRunner;
+import io.yupiik.ia.agent.core.skills.HtmlReportSkill;
+import io.yupiik.ia.agent.core.skills.SkillLocator;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -229,7 +231,8 @@ class BestieBootstrapTest {
                         "--yca.skills.roots",
                         "/invocation");
                 final var configuration = container.lookup(Configuration.class);
-                final var typed = container.lookup(CodingAgentConfiguration.class)) {
+                final var typed = container.lookup(CodingAgentConfiguration.class);
+                final var locator = container.lookup(SkillLocator.class)) {
             assertEquals(
                     "false",
                     configuration
@@ -249,6 +252,9 @@ class BestieBootstrapTest {
             assertEquals(
                     List.of(directory.resolve("bestie/skills").toString()),
                     typed.instance().skills().roots());
+            assertFalse(
+                    locator.instance().skillNames(typed.instance(), directory).contains(HtmlReportSkill.NAME));
+            assertNull(locator.instance().skill(typed.instance(), HtmlReportSkill.NAME, directory, null));
         }
     }
 

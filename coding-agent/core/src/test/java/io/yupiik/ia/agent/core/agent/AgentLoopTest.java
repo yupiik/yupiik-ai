@@ -178,7 +178,17 @@ class AgentLoopTest {
     private NotificationService notifications;
 
     private EmbeddedTool testTool(final String name, final List<String> executed) {
+        return testTool(name, executed, false, "ran " + name);
+    }
+
+    private EmbeddedTool testTool(
+            final String name, final List<String> executed, final boolean deferred, final String result) {
         return new EmbeddedTool() {
+            @Override
+            public boolean loadedBySkill() {
+                return deferred;
+            }
+
             @Override
             public String name() {
                 return name;
@@ -202,7 +212,7 @@ class AgentLoopTest {
             @Override
             public ToolResult execute(final Map<String, Object> args, final ToolContext context) {
                 executed.add(name);
-                return ToolResult.ok("ran " + name);
+                return ToolResult.ok(result);
             }
         };
     }
@@ -2428,6 +2438,91 @@ class AgentLoopTest {
                     .toList();
             assertEquals(1, textDeltas.size(), "only the non-null segment should emit a TextDelta");
             assertEquals("hello", textDeltas.get(0).delta());
+        }
+
+        @Test
+        void skillActivatesOnlyOnTheFollowingRequestAndOnlyWithRetainedEvidence() {
+            final var executed = new ArrayList<String>();
+            final var document = "---\nname: report\nas_tool: true\n---\nInstructions";
+            final var registry = registryOf(
+                    testTool("skill", executed, false, document), testTool("report", executed, true, "written"));
+            final var load =
+                    new ToolCall("load", "function", new ToolCall.FunctionCall("skill", "{\"name\":\"report\"}"), 0);
+            final var early = new ToolCall("early", "function", new ToolCall.FunctionCall("report", "{}"), 1);
+            final var batch = Message.assistant(null, List.of(load, early));
+            final var replies = new ArrayDeque<ScriptedReply>();
+            replies.add(new ScriptedReply(null, "tool_calls", false) {
+                @Override
+                Message toMessage() {
+                    return batch;
+                }
+            });
+            replies.add(toolCallReply("later", "report"));
+            replies.add(new ScriptedReply("done", "stop", false));
+            final var requests = new ArrayList<List<Message>>();
+            final var loop = loop(
+                    chatClient(replies, requests),
+                    null,
+                    baseline,
+                    noContextManager(),
+                    noSessionStore(),
+                    null,
+                    registry,
+                    directExecutions(),
+                    null);
+            assertEquals("done", loop.run("report", null, "s1", null, () -> false));
+            assertEquals(List.of("skill", "report"), executed);
+            assertEquals(
+                    List.of("skill", "report"),
+                    loop.lastLlmPayload().tools().stream()
+                            .map(t -> t.function().name())
+                            .toList());
+            final var history = List.of(batch, Message.tool("load", document));
+            assertEquals(2, loop.wireTools(registry, history).size());
+            assertEquals(
+                    1,
+                    loop.wireTools(registry, history, List.of(Message.user("summary")))
+                            .size());
+            assertEquals(
+                    1,
+                    loop.wireTools(registry, List.of(batch, Message.tool("load", document, true)))
+                            .size());
+            assertEquals(
+                    1,
+                    loop.wireTools(
+                                    registry,
+                                    List.of(batch, Message.tool("load", document + "\n[... 900 chars elided ...]")))
+                            .size());
+            assertEquals(
+                    1,
+                    loop.wireTools(registry, List.of(Message.tool("load", document)))
+                            .size());
+            assertEquals(1, loop.wireTools(registry, List.of(), history).size());
+            assertEquals(
+                    2,
+                    loop.wireTools(registry, history, List.of(batch, Message.tool("load", document + "\n@42@")))
+                            .size());
+        }
+
+        @Test
+        void retainedSkillsSurviveAppendsButNotReplacementOrWirePruning() {
+            final var history = new ArrayList<Message>();
+            final var skills = new SkillToolActivations();
+            for (final var name : List.of("a", "b")) {
+                final var load = new ToolCall(
+                        name, "function", new ToolCall.FunctionCall("skill", "{\"name\":\"" + name + "\"}"), 0);
+                history.add(Message.assistant(null, List.of(load)));
+                history.add(Message.tool(name, "---\nname: " + name + "\nas_tool: true\n---\nInstructions"));
+            }
+            skills.refresh(history, mapper);
+            history.add(Message.user("next"));
+            assertEquals(Set.of("a", "b"), skills.retained(history, history, mapper));
+            assertEquals(Set.of("b"), skills.retained(history, history.subList(2, 5), mapper));
+            assertEquals(Set.of("a", "b"), skills.retained(history, history, mapper));
+            history.set(1, Message.tool("a", "<pruned-context>"));
+            assertEquals(Set.of("b"), skills.retained(history, history, mapper));
+            history.clear();
+            assertEquals(Set.of(), skills.retained(history, history, mapper));
         }
 
         @Test

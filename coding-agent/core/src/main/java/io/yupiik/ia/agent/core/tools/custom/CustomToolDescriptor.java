@@ -16,9 +16,23 @@ import java.util.TreeMap;
 /** Model-visible metadata only; execution configuration must never be added here. */
 @JsonModel
 public record CustomToolDescriptor(
-        String name, String description, Map<String, Object> schema, boolean readonly, String revision) {
+        String name,
+        String description,
+        Map<String, Object> schema,
+        boolean readonly,
+        boolean loadedBySkill,
+        String revision) {
     public CustomToolDescriptor {
         schema = immutableObject(schema);
+    }
+
+    public CustomToolDescriptor(
+            final String name,
+            final String description,
+            final Map<String, Object> schema,
+            final boolean readonly,
+            final String revision) {
+        this(name, description, schema, readonly, false, revision);
     }
 
     private static Map<String, Object> immutableObject(final Map<?, ?> source) {

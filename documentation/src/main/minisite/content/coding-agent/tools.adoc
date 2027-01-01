@@ -2,9 +2,12 @@
 :minisite-breadcrumb: Home[index.html] > Tools
 :minisite-nav-prev-link: features/tools.html
 :minisite-nav-prev-label: Built-in tools guide
+:minisite-nav-next-link: features/html-report.html
+:minisite-nav-next-label: Generate an HTML report
 
 This is the generated reference for the built-in tools the model can call.
 For a tour of file inspection, editing, shell execution and memory, start with xref:features/tools.adoc[Built-in tools].
+For `do_html_report` examples and standalone Java usage, see xref:features/html-report.adoc[Generate an HTML report].
 
 Tools marked *read-only* do not modify the working copy.
 Read-only is not a sandbox boundary; see xref:features/permissions.adoc[Permissions] and xref:sandboxing/overview.adoc[Sandboxing] before running untrusted work.

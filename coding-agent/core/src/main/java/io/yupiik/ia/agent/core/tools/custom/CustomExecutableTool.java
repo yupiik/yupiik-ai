@@ -31,7 +31,8 @@ public final class CustomExecutableTool implements SandboxIntegration {
         this.executor = Objects.requireNonNull(executor);
         if (!configuration.name().equals(descriptor.name())
                 || !configuration.description().equals(descriptor.description())
-                || configuration.readonly() != descriptor.readonly()) {
+                || configuration.readonly() != descriptor.readonly()
+                || configuration.loadedBySkill() != descriptor.loadedBySkill()) {
             throw new IllegalArgumentException("Custom tool descriptor does not match configuration");
         }
     }
@@ -68,6 +69,11 @@ public final class CustomExecutableTool implements SandboxIntegration {
     @Override
     public boolean readonly() {
         return descriptor.readonly();
+    }
+
+    @Override
+    public boolean loadedBySkill() {
+        return descriptor.loadedBySkill();
     }
 
     @Override

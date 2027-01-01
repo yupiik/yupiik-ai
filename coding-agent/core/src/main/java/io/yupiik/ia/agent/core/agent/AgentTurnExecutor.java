@@ -1194,9 +1194,12 @@ public class AgentTurnExecutor implements AutoCloseable {
         final var turnContinuesOnTextEnd = resolved != null
                 && host.providerManager != null
                 && host.providerManager.turnContinuesOnTextEnd(resolved.provider(), resolved.model());
+        final var activations = new SkillToolActivations();
+        activations.refresh(messages, host.mapper);
         host.usageTracker.contextProjection((history, ignoredToolTokens) -> {
             final var selection = useProfileModel && !host.skipConfiguredAgentModel ? runSettings : host.chatSettings;
-            final var tools = host.wireTools(host.effectiveToolRegistry(selection));
+            final var registry = host.effectiveToolRegistry(selection);
+            final var tools = host.wireTools(registry, history, history, activations);
             final var selectedModel = host.requestModel(host.resolvedModel(selection), selection);
             final var base = new ChatCompletionRequest(
                             selectedModel,
@@ -1216,14 +1219,16 @@ public class AgentTurnExecutor implements AutoCloseable {
                 final var projected = host.contextView == null
                         ? history
                         : host.contextView.compression().project(history, host.compressionBoundaryOnly(base));
+                final var projectedTools =
+                        projected == history ? tools : host.wireTools(registry, history, projected, activations);
                 final var preview = new ChatCompletionRequest(
                                 selectedModel,
                                 projected,
                                 null,
                                 null,
                                 null,
-                                tools,
-                                tools.isEmpty() ? null : "auto",
+                                projectedTools,
+                                projectedTools.isEmpty() ? null : "auto",
                                 null,
                                 null,
                                 null)
@@ -1279,8 +1284,8 @@ public class AgentTurnExecutor implements AutoCloseable {
                         useProfileModel && !host.skipConfiguredAgentModel ? runSettings : host.chatSettings;
                 checkRoute(sessionId, turn.id(), requestSettings);
                 final var callerTools = host.effectiveToolRegistry(requestSettings);
-                final var tools = host.wireTools(callerTools);
-                final var toolsTokens = host.toolTokens(tools);
+                final var initialTools = host.wireTools(callerTools, messages, messages, activations);
+                final var toolsTokens = host.toolTokens(initialTools);
                 // Keep served names unfiltered by mode so hidden EDIT tools are auto-rejected in plan mode.
                 host.servedToolNames = callerTools.toWireTools(host.sessionWorkdir).stream()
                         .map(t -> t.function().name())
@@ -1568,8 +1573,8 @@ public class AgentTurnExecutor implements AutoCloseable {
                                 null,
                                 null,
                                 null,
-                                tools,
-                                tools.isEmpty() ? null : "auto",
+                                initialTools,
+                                initialTools.isEmpty() ? null : "auto",
                                 null,
                                 null,
                                 null)
@@ -1584,13 +1589,16 @@ public class AgentTurnExecutor implements AutoCloseable {
                 final var outbound = new OutboundLlmRequest(wireSource, requestSettings, sessionId);
                 host.emitter.emit(outbound);
                 final var wireMessages = outbound.messages();
+                // Pin dispatch to this request. A skill loaded within its batch only affects the next round.
+                final var tools = host.wireTools(callerTools, compressed, wireMessages, activations);
+                final var dispatchTools = callerTools.forRequest(tools);
                 host.lastLlmPayload = new AgentLoop.LlmPayload(
                         sessionId,
                         model,
                         List.copyOf(wireMessages),
                         List.copyOf(tools),
                         tools.isEmpty() ? null : "auto",
-                        toolsTokens);
+                        host.toolTokens(tools));
                 final var request = new ChatCompletionRequest(
                                 model,
                                 wireMessages,
@@ -2024,13 +2032,18 @@ public class AgentTurnExecutor implements AutoCloseable {
                         toolsTokens,
                         cancelled,
                         requestSettings,
-                        callerTools,
+                        dispatchTools,
                         roundInformative,
                         roundRefused,
                         roundCoverage,
                         roundMutatingBash,
                         turn,
                         observation);
+                if (assistant.toolCalls().stream()
+                        .anyMatch(call -> call.function() != null
+                                && "skill".equals(call.function().name()))) {
+                    activations.refresh(messages, host.mapper);
+                }
                 toolsRanThisTurn = true;
                 host.emitPhase(AgentEvent.Phase.TOOL_BATCH_COMPLETE);
                 // a doom-loop refusal is surfaced to the model as ONE strategy-change nudge (never as a

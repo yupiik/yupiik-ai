@@ -77,6 +77,11 @@ public final class BestieCustomToolProxy implements EmbeddedTool, SandboxIntegra
     }
 
     @Override
+    public boolean loadedBySkill() {
+        return descriptor.loadedBySkill();
+    }
+
+    @Override
     public ToolResult execute(final Map<String, Object> args, final ToolContext context) {
         if (context.isCancelled() || context.isCallCancelled()) {
             throw diagnostic("CANCELLED", null);

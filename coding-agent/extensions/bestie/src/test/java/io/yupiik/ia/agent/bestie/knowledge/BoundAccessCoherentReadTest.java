@@ -38,14 +38,43 @@ import org.junit.jupiter.api.io.TempDir;
 
 class BoundAccessCoherentReadTest {
     @Test
+    void qualifyingCanonicalSkillsKeepsOnlyExistingFrontmatterOptIn(@TempDir final Path directory) {
+        try (final var fixture = new Fixture(directory);
+                final var adapter = fixture.adapter()) {
+            final var header = "\uFEFF---\r\nname: checks\r\nas_tool: true # existing opt-in\r\n...\r\n";
+            final var body = "# Run the checks\r\n";
+            final var optedIn = fixture.importSkill(header + body);
+            final var bodyOnly = fixture.importSkill("# Example\nas_tool: true\n");
+            final var quoted = fixture.importSkill("---\nas_tool: 'true'\n---");
+            final var access = adapter.bind(
+                    fixture.pin(Set.of(optedIn, bodyOnly, quoted)),
+                    fixture.root,
+                    "session",
+                    "turn",
+                    fixture.policy,
+                    null);
+
+            final var qualified = access.skill(optedIn, fixture.root);
+            assertEquals(header + "[UNVERIFIED; " + optedIn + "]\nApplicability: Check fixtures.\n" + body, qualified);
+            assertTrue(FrontmatterParser.asTool(qualified));
+            final var plain = access.skill(bodyOnly, fixture.root);
+            assertTrue(plain.startsWith("[UNVERIFIED; " + bodyOnly + "]\n"));
+            assertFalse(FrontmatterParser.asTool(plain));
+            final var text = access.skill(quoted, fixture.root);
+            assertTrue(text.startsWith("---\nas_tool: 'true'\n---\n[UNVERIFIED; " + quoted + "]\n"));
+            assertFalse(FrontmatterParser.asTool(text));
+        }
+    }
+
+    @Test
     void canonicalSkillsJarsAreScopedAndReadOnlyFromTheLocalRepository(@TempDir final Path directory) throws Exception {
         final var repository = directory.resolve("repository");
         final var jar = repository.resolve("example/check/1/check-1.jar");
+        final var skillMarkdown = "---\nname: check\ndescription: Check things\nas_tool: true\n---\nRun the checks!\n";
         Files.createDirectories(jar.getParent());
         try (final var zip = new ZipOutputStream(Files.newOutputStream(jar))) {
             for (final var entry : Map.of(
-                            "checks/instructions.md",
-                                    "---\nname: check\ndescription: Check things\n---\nRun the checks!\n",
+                            "checks/instructions.md", skillMarkdown,
                             "checks/examples/demo.md", "Example input",
                             "other/SKILL.md", "---\nname: other\ndescription: Another skill\n---\nDo not read.\n")
                     .entrySet()) {
@@ -87,8 +116,9 @@ class BoundAccessCoherentReadTest {
                     List.of("jar:global", "jar:scoped"),
                     task.skills(fixture.root).stream().map(skill -> skill.id()).toList());
             assertEquals("Check things", task.skills(fixture.root).getFirst().description());
-            assertEquals(
-                    "Run the checks!", task.skill("jar:scoped", fixture.root).strip());
+            assertEquals(skillMarkdown, task.skill("jar:scoped", fixture.root));
+            assertTrue(FrontmatterParser.asTool(task.skill("jar:scoped", fixture.root)));
+            assertNull(foreground.skill("jar:scoped", fixture.root));
             assertNull(task.skill("jar:disabled", fixture.root));
             assertNull(task.skill("jar:missing", fixture.root));
             assertNull(foreground.skillResource("jar:scoped", "examples/demo.md", fixture.root));
@@ -403,6 +433,24 @@ class BoundAccessCoherentReadTest {
                             records.revision(),
                             new BestieKnowledgeService.HumanInstruction(
                                     KnowledgeRecords.transaction(), body, "owner-global"),
+                            policy,
+                            destination,
+                            now)
+                    .itemId();
+        }
+
+        private String importSkill(final String body) {
+            return knowledge
+                    .importMarkdown(
+                            KnowledgeRecords.transaction(),
+                            records.revision(),
+                            new BestieKnowledgeService.TrustedImport(
+                                    "owner",
+                                    "selected-markdown",
+                                    BestieKnowledgeService.Kind.SKILL,
+                                    "project",
+                                    body,
+                                    "Check fixtures."),
                             policy,
                             destination,
                             now)

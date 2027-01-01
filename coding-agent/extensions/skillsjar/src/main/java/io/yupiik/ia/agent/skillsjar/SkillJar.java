@@ -40,14 +40,20 @@ public class SkillJar {
 
     /** Reads one exact, case-sensitive skill entry. */
     public FrontmatterParser.ParsedSkill read(final Path jar, final String entry) throws IOException {
+        final var markdown = readMarkdown(jar, entry);
+        final var slash = entry.lastIndexOf('/');
+        final var dot = entry.lastIndexOf('.');
+        final var name = slash < 0
+                ? (dot > 0 ? entry.substring(0, dot) : entry)
+                : entry.substring(entry.lastIndexOf('/', slash - 1) + 1, slash);
+        return parser.parse(markdown, name);
+    }
+
+    /** Reads one exact skill entry as bounded UTF-8 Markdown, retaining its frontmatter. */
+    public String readMarkdown(final Path jar, final String entry) throws IOException {
         final var skill = validateEntry(entry);
         try (final var zip = new ZipFile(jar.toFile())) {
-            final var slash = skill.lastIndexOf('/');
-            final var dot = skill.lastIndexOf('.');
-            final var name = slash < 0
-                    ? (dot > 0 ? skill.substring(0, dot) : skill)
-                    : skill.substring(skill.lastIndexOf('/', slash - 1) + 1, slash);
-            return parser.parse(readText(zip, exactEntry(zip, skill), maxEntryBytes), name);
+            return readText(zip, exactEntry(zip, skill), maxEntryBytes);
         }
     }
 

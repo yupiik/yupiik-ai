@@ -11,6 +11,7 @@ import static io.yupiik.ia.agent.bestie.knowledge.KnowledgeRecords.require;
 import io.yupiik.ia.agent.bestie.configuration.BestieKnowledgeConfiguration.SkillJarRegistration;
 import io.yupiik.ia.agent.bestie.learning.EvidenceRubric;
 import io.yupiik.ia.agent.bestie.learning.LearningSources;
+import io.yupiik.ia.agent.core.skills.FrontmatterParser;
 import io.yupiik.ia.agent.maven.MavenResolver;
 import io.yupiik.ia.agent.skillsjar.SkillJar;
 import java.nio.file.Path;
@@ -318,10 +319,23 @@ public final class BestieKnowledgeAdapter implements AutoCloseable {
         public String skill(final String id, final Path workdir) {
             return documents(workdir).stream()
                     .filter(d -> d.kind() == BestieKnowledgeService.Kind.SKILL && d.id().equals(id))
-                    .map(d -> "[" + d.qualification() + "; " + d.id() + "]\nApplicability: " + d.applicability() + "\n"
-                            + d.body())
+                    .map(this::qualifiedSkill)
                     .findFirst()
                     .orElseGet(() -> permitsSkillJars() ? selected.jars().skill(id) : null);
+        }
+
+        private String qualifiedSkill(final BestieKnowledgeService.Document skill) {
+            final var qualification = "[" + skill.qualification() + "; " + skill.id() + "]\nApplicability: "
+                    + skill.applicability() + "\n";
+            final var markdown = skill.body();
+            final var document = new FrontmatterParser().parseDocument(markdown);
+            if (document == null) {
+                return qualification + markdown;
+            }
+            final var header =
+                    markdown.substring(0, markdown.length() - document.body().length());
+            final var separator = header.endsWith("\n") || header.endsWith("\r") ? "" : "\n";
+            return header + separator + qualification + document.body();
         }
 
         public String skillResource(final String id, final String resource, final Path workdir) {

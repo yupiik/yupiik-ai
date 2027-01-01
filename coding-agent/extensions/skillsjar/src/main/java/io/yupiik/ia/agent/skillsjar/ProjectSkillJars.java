@@ -110,7 +110,7 @@ public class ProjectSkillJars implements SkillLoader {
             throw new IOException("SkillsJar resolution interrupted", e);
         }
         return resource == null
-                ? archive.read(jar, selection.entry()).body()
+                ? archive.readMarkdown(jar, selection.entry())
                 : archive.resource(jar, selection.entry(), resource);
     }
 

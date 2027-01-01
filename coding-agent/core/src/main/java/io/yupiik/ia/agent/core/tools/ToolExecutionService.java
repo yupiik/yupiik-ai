@@ -39,6 +39,7 @@ import io.yupiik.ia.agent.core.tools.builtin.CheckSubagentsTool;
 import io.yupiik.ia.agent.core.tools.builtin.EditFileTool;
 import io.yupiik.ia.agent.core.tools.builtin.GlobTool;
 import io.yupiik.ia.agent.core.tools.builtin.GrepTool;
+import io.yupiik.ia.agent.core.tools.builtin.HtmlReportTool;
 import io.yupiik.ia.agent.core.tools.builtin.ListSubagentOptionsTool;
 import io.yupiik.ia.agent.core.tools.builtin.ManageContextTool;
 import io.yupiik.ia.agent.core.tools.builtin.ReadFileTool;
@@ -353,6 +354,7 @@ public class ToolExecutionService {
                 || tool.getClass() == TaskMavenKnowledgeTool.class
                 || tool instanceof ReadFileTool
                 || tool instanceof WriteFileTool
+                || builtinIdentity(tool.getClass(), HtmlReportTool.class)
                 || tool instanceof EditFileTool
                 || tool instanceof ApplyPatchTool
                 || tool instanceof GlobTool

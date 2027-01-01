@@ -126,6 +126,28 @@ class BestieCustomToolsTest {
     }
 
     @Test
+    void workerProxyPreservesSkillOptInFromTheTrustedControllerPin() {
+        try (final var support = new ArtifactTestSupport(directory)) {
+            final var mapper = support.mapper();
+            final var deferred = RUNTIME.replace("\"readonly\":true", "\"readonly\":true,\"loadedBySkill\":true");
+            final var runtime = mapper.fromString(CodingAgentConfiguration.class, deferred);
+            final var live = new AtomicReference<>(resolved(mapper, deferred, "{\"customTools\":{\"enabled\":true}}"));
+            final var pin = service(mapper, runtime, live).select(task(mapper));
+            final var workerPin = mapper.fromString(BestieCustomTools.Selection.class, mapper.toString(pin));
+            final var proxy = new BestieCustomToolProxy(workerPin.descriptors().getFirst(), invocation -> {
+                throw new AssertionError("Reading skill metadata must not invoke the tool");
+            });
+            assertTrue(proxy.loadedBySkill());
+            assertEquals("custom:mail", proxy.sandboxIntegrationId());
+
+            final var directRuntime = mapper.fromString(CodingAgentConfiguration.class, RUNTIME);
+            assertThrows(
+                    SecurityException.class,
+                    () -> service(mapper, directRuntime, live).select(task(mapper)));
+        }
+    }
+
+    @Test
     void liveDisablePrivateDefinitionEditAndDescriptorRevisionChangeRevokeOriginalPin() {
         try (final var support = new ArtifactTestSupport(directory)) {
             final var mapper = support.mapper();

@@ -36,8 +36,9 @@ public interface SkillLoader {
     }
 
     /**
-     * Loads the skill body when {@code resource} is null. For a body, null means the name is not declared;
-     * a declared but unreadable body must fail rather than let another loader supply it. For a resource,
+     * Loads the full skill document, including its raw frontmatter, when {@code resource} is null.
+     * For a document, null means the name is not declared; a declared but unreadable document must
+     * fail rather than let another loader supply it. For a resource,
      * null may also mean the owning loader does not have the requested resource.
      */
     String load(CodingAgentConfiguration configuration, Path workdir, String name, String resource) throws IOException;

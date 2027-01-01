@@ -1121,9 +1121,11 @@ public class AgentLoop {
      * {@link #lastLlmPayload()} stays the exact bytes of the last call.
      */
     public LlmPayload previewLlmPayload(final String sessionId) {
-        final var tools = wireTools();
-        final var toolsTokens = toolTokens(tools);
         final var history = sessionStore.load(sessionId);
+        final var tools = wireTools(
+                effectiveToolRegistry(),
+                contextView == null ? history : contextView.compression().rewrite(history));
+        final var toolsTokens = toolTokens(tools);
         final var prompt = lastUserPrompt(history);
         final var messages = new ArrayList<Message>();
         messages.add(Message.system(systemPromptBuilder.build(prompt, null) + snapshotBlock(sessionId)));
@@ -1162,13 +1164,47 @@ public class AgentLoop {
 
     /** Uses the exact caller snapshot also passed to runtime tool dispatch. */
     List<Tool> wireTools(final ToolRegistry toolRegistry) {
+        return wireTools(toolRegistry, List.of());
+    }
+
+    List<Tool> wireTools(final ToolRegistry toolRegistry, final List<Message> history) {
+        return wireTools(toolRegistry, history, history);
+    }
+
+    List<Tool> wireTools(final ToolRegistry toolRegistry, final List<Message> history, final List<Message> outbound) {
+        final var activations = new SkillToolActivations();
+        if (!history.isEmpty()) {
+            activations.refresh(history, mapper);
+        }
+        return wireTools(toolRegistry, history, outbound, activations);
+    }
+
+    List<Tool> wireTools(
+            final ToolRegistry toolRegistry,
+            final List<Message> history,
+            final List<Message> outbound,
+            final SkillToolActivations activations) {
         if (toolRegistry == null) {
             return List.of();
         }
         final var toolCeiling = effectiveAllowedTools();
-        final var tools = toolCeiling == null
-                ? toolRegistry.toWireTools(sessionWorkdir)
-                : toolRegistry.toWireTools(sessionWorkdir, tool -> toolCeiling.contains(tool.name()));
+        final var active = history.isEmpty()
+                        || configuration.skills() == null
+                        || !configuration.skills().enabled()
+                        || (toolCeiling != null && !toolCeiling.contains("skill"))
+                ? Set.<String>of()
+                : activations.retained(history, outbound, mapper);
+        if (!active.isEmpty()
+                && (toolRegistry.tool("skill") == null
+                        || !toolRegistry.tool("skill").usable(sessionWorkdir))) {
+            return wireTools(toolRegistry);
+        }
+        final var tools = !active.isEmpty()
+                ? toolRegistry.toWireTools(
+                        sessionWorkdir, tool -> toolCeiling == null || toolCeiling.contains(tool.name()), active)
+                : toolCeiling == null
+                        ? toolRegistry.toWireTools(sessionWorkdir)
+                        : toolRegistry.toWireTools(sessionWorkdir, tool -> toolCeiling.contains(tool.name()));
         if (permissionService == null
                 || permissionService.mode() != AgentMode.PLAN
                 || permissionService.permissionMode() == PermissionMode.FULL_YOLO) {

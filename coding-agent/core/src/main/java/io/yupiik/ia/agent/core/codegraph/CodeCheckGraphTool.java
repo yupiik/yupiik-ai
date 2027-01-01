@@ -39,8 +39,7 @@ public class CodeCheckGraphTool implements EmbeddedTool {
 
     @Override
     public String description(final Path workdir) {
-        return "Report the freshness and health of the structural code graph (symbol/file counts, missing files, "
-                + "store location). Use it to decide whether to query the graph with code_find_code / code_trace_calls.";
+        return "Check code graph freshness, counts, missing files and location.";
     }
 
     @Override
