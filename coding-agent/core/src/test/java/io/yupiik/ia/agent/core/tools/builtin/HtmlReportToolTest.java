@@ -46,7 +46,8 @@ class HtmlReportToolTest {
         assertNotNull(tool);
         assertEquals(ToolCategory.EDIT, tool.category());
         assertFalse(tool.readonly());
-        assertEquals("Write an HTML report. First load the html-report skill.", tool.description(root));
+        assertEquals("Write an HTML report from Markdown.", tool.description(root));
+        assertTrue(tool.loadedBySkill());
         final var schema = tool.schema();
         assertEquals("object", schema.get("type"));
         assertEquals(List.of("path", "content"), schema.get("required"));

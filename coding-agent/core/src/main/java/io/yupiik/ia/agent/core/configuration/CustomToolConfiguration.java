@@ -60,6 +60,13 @@ public record CustomToolConfiguration(
         boolean readonly,
 
         @Property(
+                defaultValue = "false",
+                documentation =
+                        "Advertise this tool only after loading a skill with the same name and `as_tool: true`. "
+                                + "Off by default. Loading the skill does not grant permission to execute the tool.")
+        boolean loadedBySkill,
+
+        @Property(
                 defaultValue = "60",
                 documentation = "Maximum execution time in seconds. Defaults to 60; accepts 1-3,600.")
         int timeoutSeconds,
@@ -146,6 +153,37 @@ public record CustomToolConfiguration(
                 maxInputBytes,
                 maxOutputBytes,
                 "simple-json");
+    }
+
+    public CustomToolConfiguration(
+            final String name,
+            final String description,
+            final String jsonSchema,
+            final String binary,
+            final List<String> args,
+            final String directory,
+            final SandboxEnvironmentConfiguration environment,
+            final boolean enabled,
+            final boolean readonly,
+            final int timeoutSeconds,
+            final int maxInputBytes,
+            final int maxOutputBytes,
+            final String outputProtocol) {
+        this(
+                name,
+                description,
+                jsonSchema,
+                binary,
+                args,
+                directory,
+                environment,
+                enabled,
+                readonly,
+                false,
+                timeoutSeconds,
+                maxInputBytes,
+                maxOutputBytes,
+                outputProtocol);
     }
 
     private static void validatePath(final String value, final boolean optional) {

@@ -92,13 +92,8 @@ public class ListSubagentOptionsTool implements EmbeddedTool {
 
     @Override
     public String description(final Path workdir) {
-        return "Search configured agent profiles and model routes for spawn_subagent. "
-                + "By default list non-blacklisted models on the active session provider; an explicit provider filter "
-                + "selects another provider's catalog without authorizing execution. Entries report default, authorized, "
-                + "and requires_approval. Explicit unauthorized model choices need dedicated user approval, even in YOLO. "
-                + "Pass kind (agents, models, or all) and a small limit to keep the reply cheap; filter by a "
-                + "provider id or a query substring when you already know what to look for. Call only when you "
-                + "need to choose or inspect options; results are bounded and paginated.";
+        return "Discover subagent profiles or model routes. Set kind explicitly. Discovery never authorizes execution; "
+                + "unauthorized routes need approval even in YOLO. Always pass the requested limit, query and provider.";
     }
 
     @Override
@@ -109,15 +104,14 @@ public class ListSubagentOptionsTool implements EmbeddedTool {
     @Override
     public Map<String, Object> schema() {
         return Schemas.object(Map.of(
-                "kind", Schemas.str("Options to list: agents, models, or all (default: all)."),
+                "kind", Schemas.strEnum("Default all.", "agents", "models", "all"),
                 "query",
-                        Schemas.str(
-                                "Optional case-insensitive substring to match names, descriptions, model ids, or providers."),
+                        Schemas.str("Case-insensitive substring of agent name/description or model ID/route/provider."),
                 "provider",
                         Schemas.str(
-                                "Provider catalog to inspect (default: active session provider); not execution approval."),
-                "offset", Schemas.intProp("Zero-based result offset for pagination (default: 0)."),
-                "limit", Schemas.intProp("Maximum results to return (default: 20, hard maximum: 50).")));
+                                "Catalog ID; default active. With kind=all and an explicit provider, list only models."),
+                "offset", Schemas.intProp("Zero-based offset (default 0)."),
+                "limit", Schemas.intProp("Maximum results requested (default 20, max 50).")));
     }
 
     @Override

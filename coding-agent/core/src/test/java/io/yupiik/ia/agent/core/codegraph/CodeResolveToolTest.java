@@ -19,6 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.yupiik.fusion.testing.Fusion;
+import io.yupiik.fusion.testing.FusionSupport;
+import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
+import io.yupiik.ia.agent.core.configuration.ConfigurationTestModule;
 import io.yupiik.ia.agent.core.maven.MavenRepositoryKnowledgeService;
 import io.yupiik.ia.agent.core.sandbox.DisabledSandbox;
 import io.yupiik.ia.agent.core.tools.ToolContext;
@@ -26,6 +30,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -362,6 +367,66 @@ class CodeResolveToolTest {
         final var both = tool(graph(store()), knowledge(true, List.of())).description(testWorkdir);
         assertTrue(both.contains("local code graph"));
         assertTrue(both.contains("Maven artifact knowledge"));
+        assertTrue(both.startsWith("Use op=list"));
+        assertTrue(both.contains("file:line"));
+        assertTrue(both.contains("authoritative"));
+        assertTrue(both.contains("maven_knowledge_content"));
+
+        final var graphOnly = tool(graph(store()), knowledge(false, List.of())).description(testWorkdir);
+        assertTrue(graphOnly.contains("local code graph"));
+        assertFalse(graphOnly.contains("op=list"));
+        assertFalse(graphOnly.contains("maven_knowledge_content"));
+
+        final var knowledgeOnly =
+                tool(disabledGraph(), knowledge(true, List.of())).description(testWorkdir);
+        assertTrue(knowledgeOnly.contains("op=list"));
+        assertTrue(knowledgeOnly.contains("Maven artifact knowledge"));
+        assertFalse(knowledgeOnly.contains("local code graph"));
+    }
+
+    @Nested
+    @FusionSupport(modules = DisabledKnowledgeReaderModule.class)
+    class DisabledKnowledgeReader {
+        @Test
+        void descriptionOmitsReferenceToDisabledReader(@Fusion final CodingAgentConfiguration config) {
+            final var tool = new CodeResolveTool(config, graph(store()), knowledge(true, List.of()));
+            final var description = tool.description(testWorkdir);
+            assertTrue(description.contains("op=list"));
+            assertFalse(description.contains("maven_knowledge_content"));
+        }
+    }
+
+    public static class DisabledKnowledgeReaderModule extends ConfigurationTestModule {
+        public DisabledKnowledgeReaderModule() {
+            super(Map.of("yca.tools.builtin.disabledTools", "maven_knowledge_content"));
+        }
+    }
+
+    @Test
+    void schemaAdvertisesOperationsWithoutRequiringResolveFiltersForList() {
+        final var tool = tool(graph(store()), knowledge(true, List.of("g.com:artifact-a:1.0")));
+        final var schema = tool.schema();
+        final var props = (Map<?, ?>) schema.get("properties");
+        assertEquals(List.of("list", "resolve"), ((Map<?, ?>) props.get("op")).get("enum"));
+        assertEquals(List.of("op"), schema.get("required"));
+
+        final var context = ToolContext.empty(testWorkdir, new DisabledSandbox(testWorkdir));
+        final var list = tool.execute(Map.of("op", "list"), context);
+        assertTrue(list.success(), list.output());
+        assertTrue(list.output().contains("g.com:artifact-a:1.0"), list.output());
+
+        final var resolve = tool.execute(Map.of("symbol", "RowSet"), context);
+        assertTrue(resolve.success(), resolve.output());
+        assertTrue(resolve.output().contains("RowSetImpl.java:1-5"), resolve.output());
+    }
+
+    @Test
+    void graphHealthNeedsNoArguments() {
+        final var tool = new CodeCheckGraphTool(graph(store()));
+        assertEquals(Map.of("type", "object", "properties", Map.of(), "required", List.of()), tool.schema());
+        assertTrue(tool.readonly());
+        assertTrue(tool.description(testWorkdir).contains("freshness"));
+        assertTrue(tool.description(testWorkdir).contains("missing files"));
     }
 
     @Test

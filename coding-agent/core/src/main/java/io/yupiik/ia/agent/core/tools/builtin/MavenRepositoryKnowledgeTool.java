@@ -49,10 +49,7 @@ public class MavenRepositoryKnowledgeTool implements EmbeddedTool {
 
     @Override
     public String description(final Path workdir) {
-        return "Index or refresh generated knowledge (SKILL.md + -skills.md manifest) for Maven artifacts in the local repository. "
-                + "Use refresh with a list of groupId:artifactId[:version] coordinates to generate/re-generate their skills, "
-                + "optionally with force=true to bypass the immutable-skip rule for released artifacts, or force=true with no "
-                + "coordinate to re-run the baseline index of the current artifacts.";
+        return "Use operation=index to generate Maven knowledge. Set force=true to regenerate.";
     }
 
     @Override
@@ -64,14 +61,12 @@ public class MavenRepositoryKnowledgeTool implements EmbeddedTool {
     public Map<String, Object> schema() {
         return Schemas.object(
                 Map.of(
-                        "operation", Schemas.str("index to generate knowledge for the given coordinates."),
+                        "operation", Schemas.strEnum("Index or refresh knowledge.", "index"),
                         "gavs",
                                 Schemas.arrayOf(
-                                        "List of groupId:artifactId[:version] coordinates to index.",
-                                        Schemas.str("Maven coordinate.")),
-                        "force",
-                                Schemas.bool(
-                                        "Regenerate even for immutable released artifacts that are already indexed. Default false.")),
+                                        "Coordinates to index; omit for project dependencies.",
+                                        Schemas.str("group:artifact[:version]")),
+                        "force", Schemas.bool("Regenerate even indexed releases (default false).")),
                 "operation");
     }
 

@@ -7,7 +7,9 @@
 package io.yupiik.ia.agent.core.configuration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.yupiik.fusion.json.JsonMapper;
 import io.yupiik.ia.agent.testing.TestJsonMapper;
@@ -25,6 +27,22 @@ class CustomToolConfigurationTest {
                 "simple-json",
                 config("tool", "/bin/tool", null, List.of(), null, 60, 1024, 1024)
                         .outputProtocol());
+    }
+
+    @Test
+    void loadedBySkillIsOptInAndSurvivesJsonRoundTrip(final JsonMapper mapper) {
+        assertFalse(config("tool", "/bin/tool", null, List.of(), null, 60, 1024, 1024)
+                .loadedBySkill());
+        assertFalse(protocol("simple-json").loadedBySkill());
+        assertFalse(mapper.fromString(CustomToolConfiguration.class, "{\"enabled\":false}")
+                .loadedBySkill());
+        final var explicitFalse =
+                mapper.fromString(CustomToolConfiguration.class, "{\"enabled\":false,\"loadedBySkill\":false}");
+        assertFalse(explicitFalse.loadedBySkill());
+        final var deferred =
+                mapper.fromString(CustomToolConfiguration.class, "{\"enabled\":false,\"loadedBySkill\":true}");
+        assertTrue(deferred.loadedBySkill());
+        assertEquals(deferred, mapper.fromString(CustomToolConfiguration.class, mapper.toString(deferred)));
     }
 
     @Test

@@ -52,7 +52,7 @@ class SkillToolTest {
         void sharedToolLoadsSameNamedSkillsFromEachSessionRoot(@Fusion final SkillTool tool) throws IOException {
             final var first = temp.resolve("first");
             final var second = temp.resolve("second");
-            final var raw = "\uFEFF---\r\nname: 'declared'\r\n---\r\nFirst instructions";
+            final var raw = "\uFEFF---\r\nname: 'declared'\r\nas_tool: true # opt in\r\n---\r\nFirst instructions";
             skill(first.resolve(".opencode/skills"), "shared", raw);
             skill(second.resolve(".opencode/skills"), "shared", "Second instructions");
             for (final var blankResource : List.of("", " ")) {

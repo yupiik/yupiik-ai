@@ -31,6 +31,10 @@ public interface EmbeddedTool {
     default boolean readonly() {
         return false;
     }
+    /** Whether tool discovery should defer advertising this tool until its matching skill is loaded. */
+    default boolean loadedBySkill() {
+        return false;
+    }
 
     /** Projects availability for the explicitly supplied session root, without shared mutable state. */
     default boolean usable(final Path workdir) {

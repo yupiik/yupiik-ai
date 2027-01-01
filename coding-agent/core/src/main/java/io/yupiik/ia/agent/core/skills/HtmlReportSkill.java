@@ -18,30 +18,74 @@ package io.yupiik.ia.agent.core.skills;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
-import io.yupiik.fusion.framework.build.api.event.OnEvent;
 import io.yupiik.fusion.framework.build.api.order.Order;
+import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
+import io.yupiik.ia.agent.core.skills.SkillLocator.SkillDescriptor;
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.file.Path;
+import java.util.List;
 
-/** Supplies the built-in report instructions on demand, without contributing to the catalog. */
+/** Supplies the packaged report skill after session, filesystem and extension skills. */
 @ApplicationScoped
-public class HtmlReportSkill {
-    // Let session-specific skill owners answer first, including authoritative absence.
-    public void load(@OnEvent @Order(Integer.MAX_VALUE) final SkillLoadEvent event) {
-        if (!"html-report".equals(event.name()) || event.vetoed() || event.answered()) {
-            return;
-        }
-        event.respond(event.resource() == null ? readBody() : null);
+@Order(Integer.MAX_VALUE)
+public class HtmlReportSkill implements SkillLoader {
+    public static final String NAME = "do_html_report";
+    private static final String RESOURCE = NAME + "/SKILL.md";
+
+    private final FrontmatterParser parser;
+
+    public HtmlReportSkill(final FrontmatterParser parser) {
+        this.parser = parser;
     }
 
-    private String readBody() {
-        try (final var stream = HtmlReportSkill.class.getResourceAsStream("html-report/SKILL.md")) {
-            if (stream == null) {
-                throw new IOException("Missing packaged html-report/SKILL.md");
-            }
-            return new String(stream.readAllBytes(), UTF_8);
-        } catch (final IOException e) {
-            throw new UncheckedIOException(e);
+    @Override
+    public List<SkillDescriptor> catalog(final CodingAgentConfiguration configuration, final Path workdir)
+            throws IOException {
+        if (!enabled(configuration)) {
+            return List.of();
         }
+        try (final var reader = new InputStreamReader(open(), UTF_8)) {
+            return List.of(
+                    new SkillDescriptor(NAME, parser.readMetadata(reader, NAME).description()));
+        }
+    }
+
+    @Override
+    public boolean owns(final CodingAgentConfiguration configuration, final Path workdir, final String name) {
+        return NAME.equals(name) && enabled(configuration);
+    }
+
+    @Override
+    public String load(
+            final CodingAgentConfiguration configuration, final Path workdir, final String name, final String resource)
+            throws IOException {
+        if (resource != null || !owns(configuration, workdir, name)) {
+            return null;
+        }
+        try (final var stream = open()) {
+            return new String(stream.readAllBytes(), UTF_8);
+        }
+    }
+
+    private boolean enabled(final CodingAgentConfiguration configuration) {
+        if (configuration == null
+                || configuration.skills() == null
+                || !configuration.skills().enabled()
+                || configuration.skills().exclusiveRoots()
+                || configuration.tools() == null) {
+            return false;
+        }
+        final var builtin = configuration.tools().builtin();
+        return builtin != null && builtin.enabled() && builtin.keeps("skill") && builtin.keeps(NAME);
+    }
+
+    private InputStream open() throws IOException {
+        final var stream = HtmlReportSkill.class.getResourceAsStream(RESOURCE);
+        if (stream == null) {
+            throw new IOException("Missing packaged " + RESOURCE);
+        }
+        return stream;
     }
 }

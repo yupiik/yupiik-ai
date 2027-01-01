@@ -119,7 +119,7 @@ class CustomToolCatalogTest {
                 () -> new CustomExecutableTool(readonlyConfig, first.descriptor(), executor()));
         final var wire = mapper.toString(second.descriptor());
         final var fields = mapper.fromString(Map.class, wire);
-        assertEquals(Set.of("name", "description", "schema", "readonly", "revision"), fields.keySet());
+        assertEquals(Set.of("name", "description", "schema", "readonly", "loadedBySkill", "revision"), fields.keySet());
         for (final var privateValue :
                 List.of("/private/", "secret-argument", "PRIVATE_AMBIENT", "TOKEN", "private-value")) {
             assertFalse(wire.contains(privateValue));
@@ -132,6 +132,28 @@ class CustomToolCatalogTest {
         assertThrows(
                 UnsupportedOperationException.class,
                 () -> ((List<?>) withArray.find("array").schema().get("enum")).clear());
+    }
+
+    @Test
+    void catalogPreservesSkillOptInAndBindsItToTheDescriptorRevision(final JsonMapper mapper) {
+        final var directConfig = config("query", SCHEMA);
+        final var wire = mapper.toString(directConfig);
+        final var deferredConfig = mapper.fromString(
+                CustomToolConfiguration.class, wire.replace("\"loadedBySkill\":false", "\"loadedBySkill\":true"));
+        final var executor = executor();
+        final var direct = catalog(mapper, executor, directConfig).find("query");
+        final var deferred = catalog(mapper, executor, deferredConfig).find("query");
+        assertFalse(direct.loadedBySkill());
+        assertTrue(deferred.loadedBySkill());
+        assertTrue(deferred.descriptor().loadedBySkill());
+        assertNotEquals(direct.descriptor().revision(), deferred.descriptor().revision());
+        assertEquals(direct.sandboxIntegrationId(), deferred.sandboxIntegrationId());
+        assertEquals(
+                deferred.descriptor(),
+                mapper.fromString(CustomToolDescriptor.class, mapper.toString(deferred.descriptor())));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new CustomExecutableTool(deferredConfig, direct.descriptor(), executor));
     }
 
     @Test
@@ -156,6 +178,7 @@ class CustomToolCatalogTest {
         assertEquals(ToolCategory.CUSTOM, tool.category());
         assertEquals("custom:delegate", tool.sandboxIntegrationId());
         assertFalse(tool.readonly());
+        assertFalse(stub("direct", ToolCategory.READ).loadedBySkill());
         assertSame(result, tool.execute(args, null));
     }
 

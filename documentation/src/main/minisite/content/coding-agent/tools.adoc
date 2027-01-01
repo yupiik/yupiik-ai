@@ -2,6 +2,8 @@
 :minisite-breadcrumb: Home[index.html] > Tools
 :minisite-nav-prev-link: features/tools.html
 :minisite-nav-prev-label: Built-in tools guide
+:minisite-nav-next-link: features/html-report.html
+:minisite-nav-next-label: Generate an HTML report
 
 This is the generated reference for the built-in tools the model can call.
 For a tour of file inspection, editing, shell execution and memory, start with xref:features/tools.adoc[Built-in tools].

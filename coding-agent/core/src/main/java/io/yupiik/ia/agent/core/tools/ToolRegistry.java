@@ -25,6 +25,7 @@ import io.yupiik.ia.agent.core.tools.custom.CustomToolCatalog;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
 
@@ -97,6 +98,20 @@ public class ToolRegistry {
                 .toList());
     }
 
+    /** Pin deferred dispatch to the definitions actually sent in this request, not another concurrent turn. */
+    public ToolRegistry forRequest(final List<Tool> offered) {
+        final var all = tools();
+        if (all.stream().noneMatch(EmbeddedTool::loadedBySkill)) {
+            return this;
+        }
+        return isolated(all.stream()
+                .filter(t -> !t.loadedBySkill()
+                        || offered.stream()
+                                .anyMatch(
+                                        wire -> t.name().equals(wire.function().name())))
+                .toList());
+    }
+
     /** Immutable session overlay. Names must be unique; nothing is installed in the application registry. */
     public ToolRegistry withTools(final List<EmbeddedTool> additions) {
         final var merged = new TreeMap<String, EmbeddedTool>();
@@ -133,6 +148,11 @@ public class ToolRegistry {
 
     /** Projects shared tools for one session root without changing registry or tool state. */
     public List<Tool> toWireTools(final Path root, final Predicate<EmbeddedTool> filter) {
+        return toWireTools(root, filter, Set.of());
+    }
+
+    /** Activation never overrides pruning, caller restrictions or workspace availability. */
+    public List<Tool> toWireTools(final Path root, final Predicate<EmbeddedTool> filter, final Set<String> activated) {
         Objects.requireNonNull(root, "workdir");
         if (!root.isAbsolute() || !root.equals(root.normalize())) {
             throw new IllegalArgumentException("workdir must be absolute and normalized: " + root);
@@ -156,6 +176,7 @@ public class ToolRegistry {
                     return !CodeResolveTool.prunedRichToolNames().contains(t.name()) && !(t instanceof CodeResolveTool);
                 });
         return stream.filter(filter)
+                .filter(t -> !t.loadedBySkill() || activated.contains(t.name()))
                 .filter(t -> t.usable(root))
                 .map(t -> Tool.function(t.name(), t.description(root), t.schema()))
                 .toList();
@@ -168,7 +189,7 @@ public class ToolRegistry {
         }
         final var sb = new StringBuilder();
         for (final var t : tools()) {
-            if (!t.usable(root)) {
+            if (t.loadedBySkill() || !t.usable(root)) {
                 continue;
             }
             sb.append("- ")

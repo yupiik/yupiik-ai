@@ -51,9 +51,7 @@ public class MavenKnowledgeContentTool implements EmbeddedTool {
 
     @Override
     public String description(final Path workdir) {
-        return "Read the generated knowledge of a local Maven artifact on demand. With only a "
-                + "groupId:artifactId:version coordinate returns the artifact's knowledge index; pass a file short name "
-                + "(e.g. api, sources-0, javadoc-<class>, doc) to read the referenced sibling listed in that index.";
+        return "Read Maven knowledge for one GAV. Set file for a specific file; omit for its index.";
     }
 
     @Override
@@ -65,10 +63,8 @@ public class MavenKnowledgeContentTool implements EmbeddedTool {
     public Map<String, Object> schema() {
         return Schemas.object(
                 Map.of(
-                        "gav", Schemas.str("Maven coordinate (groupId:artifactId:version) whose knowledge to read."),
-                        "file",
-                                Schemas.str("Optional knowledge file short name to read instead of the index "
-                                        + "(e.g. api, sources-0, javadoc-<class>). Omit to read the index.")),
+                        "gav", Schemas.str("group:artifact:version"),
+                        "file", Schemas.str("Requested short name, e.g. api or sources-0.")),
                 "gav");
     }
 

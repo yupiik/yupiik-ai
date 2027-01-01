@@ -38,6 +38,8 @@ public class BestieSkillRequests {
     public void catalog(@OnEvent final SkillCatalogEvent event) {
         final var access = snapshot(event.sessionId());
         if (access != null) {
+            // Bestie profiles do not admit both skill and do_html_report. Keep this catalog
+            // authoritative rather than falling back to packaged or project skills.
             event.respond(access.skills(event.workdir()).stream()
                     .map(skill -> new SkillDescriptor(skill.id(), skill.description()))
                     .toList());
@@ -47,6 +49,7 @@ public class BestieSkillRequests {
     public void load(@OnEvent final SkillLoadEvent event) {
         final var access = snapshot(event.sessionId());
         if (access != null) {
+            // An absent bound skill is still an answer; do not delegate the miss to core loaders.
             event.respond(
                     event.resource() == null
                             ? access.skill(event.name(), event.workdir())

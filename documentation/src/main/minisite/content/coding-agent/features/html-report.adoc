@@ -3,23 +3,37 @@
 :minisite-nav-prev-link: ../tools.html
 :minisite-nav-prev-label: Tools
 
-Use `do_html_report` to turn Markdown into a standalone HTML file you can open in a browser.
-You can also use the same Java renderer without running YCA or installing Node.js.
+Ask YCA to turn your data into an HTML report you can open in a browser.
+The built-in `do_html_report` tool needs no Node.js installation or custom tool configuration.
+You can also render a report from Java without running YCA.
 
 == Ask YCA to write a report
 
-Ask the agent to compare two environments, for example:
+. In a BUILD session with skills enabled, ask the agent to compare two environments:
++
 
 [source,text]
 ----
-Use do_html_report to write deployment.html.
+Use the do_html_report skill to write an HTML report to deployment.html.
 Under Test, show 2 failed checks and a latency table: api took 10 ms and web took 2 ms.
 Under Prod, show 0 failed checks.
 ----
 
-Before calling the tool, the agent must load the unlisted `html-report` skill by name.
-Pass only `path` and `content` as strings: `path` is an absolute or workdir-relative `.html` filename, and `content` is the report source.
-The tool creates or overwrites the file using the same writer as `write_file`.
+. Check that the agent loads the bundled `do_html_report` skill and then calls the tool of the same name.
+The skill opts in with `as_tool: true`; the schema is defined by the built-in tool, not by `SKILL.md`.
+You do not need to create the skill or call the tool yourself.
+. Open `deployment.html` from the session's working directory and check that the latency table appears under Test, before Prod.
+Select the latency column heading to sort, enter `api` in *Search table* to filter the rows, or select *Collapse table* to hide them.
+
+If YCA cannot create the report, check that it can load the skill and that the session permits file writes to the destination.
+Loading the skill does not bypass PLAN mode, agent restrictions, xref:permissions.adoc[tool permissions] or sandbox checks.
+To disable the tool, add `do_html_report` to `tools.builtin.disabledTools` in your xref:../configuration.adoc[configuration].
+
+== Write report content
+
+Pass the Markdown source as `content` and an absolute or workdir-relative `.html` filename as `path`.
+The tool creates or overwrites the file under the same rules as `write_file`.
+For example, the prompt above could produce this tool input:
 
 [source,json]
 ----
@@ -28,13 +42,6 @@ The tool creates or overwrites the file using the same writer as `write_file`.
   "content": "# Deployment\n\n## Test\n\n{% kpis %}\nFailed checks:danger | 2\n{% /kpis %}\n\n| Service | Latency (ms) |\n| --- | ---: |\n| api | 10 |\n| web | 2 |\n\n## Prod\n\n{% kpis %}\nFailed checks:success | 0\n{% /kpis %}\n"
 }
 ----
-
-Open `deployment.html` and check that the latency table appears under Test, before Prod.
-Select the latency column heading to sort, enter `api` in *Search table* to filter the rows, or select *Collapse table* to hide them.
-
-To hide the tool from the model, add `do_html_report` to `tools.builtin.disabledTools` in your xref:../configuration.adoc[configuration].
-
-== Write report content
 
 Use the first top-level H1 (`# Deployment`) for the report title and H2 headings (`## Test`) to start sections.
 Without a non-blank H1 title, the title is `Report`.
@@ -123,3 +130,5 @@ public class Deployment {
 Open `deployment.html` to verify the same Test and Prod sections.
 The renderer returns HTML; the caller chooses where to write it.
 In a Fusion application, inject `HtmlReportRenderer` instead of constructing it.
+
+To set up your own executable with a matching skill, see xref:custom-tool-nodejs.adoc[Set up a Node.js custom tool].

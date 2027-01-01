@@ -615,6 +615,7 @@ public final class BestieCustomTools implements AutoCloseable {
             fields.putIfAbsent("args", List.of());
             fields.putIfAbsent("enabled", true);
             fields.putIfAbsent("readonly", false);
+            fields.putIfAbsent("loadedBySkill", false);
             fields.putIfAbsent("timeoutSeconds", 60);
             fields.putIfAbsent("maxInputBytes", 1048576);
             fields.putIfAbsent("maxOutputBytes", 1048576);

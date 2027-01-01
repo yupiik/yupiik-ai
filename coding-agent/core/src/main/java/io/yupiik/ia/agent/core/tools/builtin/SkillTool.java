@@ -94,10 +94,10 @@ public class SkillTool implements EmbeddedTool {
             final var requestedResource = arg(args, "resource");
             final var resource = requestedResource == null || requestedResource.isBlank() ? null : requestedResource;
             final var sessionId = context.sessionId();
-            final var body = resource == null
+            final var content = resource == null
                     ? skillLocator.skill(configuration, name, workingDir, sessionId)
                     : skillLocator.skillResource(configuration, name, resource, workingDir, sessionId);
-            return body == null
+            return content == null
                     ? ToolResult.error(
                             resource != null
                                     ? "Skill resource not found: " + resource
@@ -107,7 +107,7 @@ public class SkillTool implements EmbeddedTool {
                                                     skillLocator.catalog(configuration, workingDir, sessionId).stream()
                                                             .map(SkillLocator.SkillDescriptor::name)
                                                             .toList()))
-                    : ToolResult.ok(body);
+                    : ToolResult.ok(content);
         } catch (final IOException | UncheckedIOException | IllegalArgumentException e) {
             return ToolResult.error("Cannot read skill " + name + ": " + e.getMessage());
         }

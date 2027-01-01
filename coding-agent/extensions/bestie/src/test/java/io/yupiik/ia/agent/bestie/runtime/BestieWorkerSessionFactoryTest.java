@@ -97,6 +97,7 @@ import io.yupiik.ia.agent.core.tools.builtin.GlobTool;
 import io.yupiik.ia.agent.core.tools.builtin.GrepTool;
 import io.yupiik.ia.agent.core.tools.builtin.ListSubagentOptionsTool;
 import io.yupiik.ia.agent.core.tools.builtin.ReadFileTool;
+import io.yupiik.ia.agent.core.tools.builtin.SkillTool;
 import io.yupiik.ia.agent.core.tools.builtin.SpawnSubagentTool;
 import io.yupiik.ia.agent.core.tools.builtin.WebFetchTool;
 import io.yupiik.ia.agent.core.tools.builtin.WriteFileTool;
@@ -1144,6 +1145,15 @@ class BestieWorkerSessionFactoryTest {
                 spoof,
                 spec(pin(spoof, configuration, configuration, List.of("write_file")), task(List.of("write_file"))),
                 "unsupported tool implementation");
+    }
+
+    @Test
+    void taskPinCannotAdmitTheBuiltinSkillTool() {
+        final var skillTool = new SkillTool(new SkillLocator(List.of()), configuration);
+        final var factory = factory(configuration, configuration, List.of(skillTool));
+        final var names = List.of(skillTool.name());
+        final var pin = pin(factory, configuration, configuration, names);
+        rejected(factory, spec(pin, task(names)), "unsupported tool implementation");
     }
 
     @Test

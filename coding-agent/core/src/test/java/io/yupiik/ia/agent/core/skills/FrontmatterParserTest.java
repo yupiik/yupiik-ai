@@ -15,7 +15,9 @@
 package io.yupiik.ia.agent.core.skills;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import java.io.IOException;
@@ -176,6 +178,29 @@ class FrontmatterParserTest {
                 List.of(new SkillLocator.SkillDescriptor("directory-name", "First instruction.")),
                 loader.catalog(null, root));
         assertEquals(raw, loader.load(null, root, "directory-name", null));
+    }
+
+    @Test
+    void asToolRequiresAnExplicitTopLevelBooleanOptIn() {
+        assertTrue(FrontmatterParser.asTool("\uFEFF---\r\nname: tool\r\nas_tool: true # opt in\r\n...\r\nBody"));
+        assertTrue(FrontmatterParser.asTool("---\n{as_tool: true}\n---"));
+        assertFalse(FrontmatterParser.asTool(null));
+        for (final var content : List.of(
+                "",
+                "as_tool: true",
+                "---\nname: tool\n---\nas_tool: true",
+                "---\nas_tool: true",
+                "---\nas_tool: true\nas_tool: false\n---",
+                "---\nmetadata:\n  as_tool: true\n---",
+                "---\nas_tool: false\n---",
+                "---\nas_tool: 'true'\n---",
+                "---\nas_tool: \"true\"\n---",
+                "---\nas_tool: |-\n  true\n---",
+                "---\nas_tool: [true]\n---",
+                "---\nas_tool: 1\n---",
+                "---\nas_tool: yes\n---")) {
+            assertFalse(FrontmatterParser.asTool(content), content);
+        }
     }
 
     @Test

@@ -42,6 +42,16 @@ public class FrontmatterParser {
      * Returns {@code null} if there is no header or the header cannot be parsed as a mapping.
      */
     public Document parseDocument(final String raw) {
+        return readDocument(raw);
+    }
+
+    /** Returns true only for a top-level boolean opt-in in the leading frontmatter. */
+    public static boolean asTool(final String content) {
+        final var document = content == null ? null : readDocument(content);
+        return document != null && Boolean.TRUE.equals(document.metadata().get("as_tool"));
+    }
+
+    private static Document readDocument(final String raw) {
         final var start = raw.startsWith("\uFEFF") ? 1 : 0;
         final var lines = new ArrayList<String>();
         final var bodyStart = header(raw, start, lines);

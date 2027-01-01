@@ -52,8 +52,7 @@ final class BestieSkillJars {
     }
 
     String skill(final String id) {
-        final var skill = id == null ? null : read(registrations.get(id), archive::read);
-        return skill == null ? null : skill.body();
+        return id == null ? null : read(registrations.get(id), archive::readMarkdown);
     }
 
     String resource(final String id, final String resource) {

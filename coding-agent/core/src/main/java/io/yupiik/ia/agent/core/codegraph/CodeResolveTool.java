@@ -49,6 +49,7 @@ public class CodeResolveTool implements EmbeddedTool {
 
     private static final Set<String> PRUNED_REMOTE_TOOLS =
             Set.of("code_check_graph", "code_find_code", "code_trace_calls", "maven_repository_knowledge");
+    private static final String KNOWLEDGE_CONTENT_TOOL = "maven_knowledge_content";
 
     private final CodingAgentConfiguration configuration;
     private final StructuralCodeGraph codeGraph;
@@ -115,23 +116,37 @@ public class CodeResolveTool implements EmbeddedTool {
     private String describeSources(final Path root) {
         final boolean graph = graphLive();
         final boolean know = knowledgeLive(root);
-        final var bases = new ArrayList<String>();
-        if (graph) {
-            bases.add("local code graph (implementors, extensions, callers, callees, usages with file:line)");
-        }
-        if (know) {
-            bases.add("Maven artifact knowledge (which indexed dependency provides a class)");
-        }
-        if (bases.isEmpty()) {
+        if (!graph && !know) {
             return "Resolve a symbol's relations. No structural data source is active in this session.";
         }
-        return "Resolve a symbol against " + String.join(" and ", bases) + ". "
-                + "Use op=list to enumerate available indexed artifacts, and op=resolve to get the relations "
-                + "of a symbol (children/implementors, callers, callees, usages) with file locations so you do "
-                + "not need to re-trace. The returned graph relations are complete and authoritative for the "
-                + "requested relation: do not grep or re-read the referenced sources just to confirm membership, "
-                + "only read a file if you need method/body detail. On demand, read a specific artifact's "
-                + "knowledge with maven_knowledge_content.";
+        final var graphDescription = "Resolve symbol relations in the local code graph with file:line";
+        final var knowledgeDescription = "identify the dependency providing a class using Maven artifact knowledge";
+        final var description = new StringBuilder();
+        if (know) {
+            description.append("Use op=list to enumerate all indexed Maven artifacts. ");
+        }
+        if (graph) {
+            description.append(graphDescription);
+            if (know) {
+                description.append(" or ").append(knowledgeDescription);
+            }
+            description.append(". Graph results are authoritative: read only for body details.");
+        } else {
+            description
+                    .append("Use op=resolve to ")
+                    .append(knowledgeDescription)
+                    .append('.');
+        }
+        final var builtin = configuration == null || configuration.tools() == null
+                ? null
+                : configuration.tools().builtin();
+        if (know && (builtin == null || (builtin.enabled() && builtin.keeps(KNOWLEDGE_CONTENT_TOOL)))) {
+            description
+                    .append(" For one artifact index or file use ")
+                    .append(KNOWLEDGE_CONTENT_TOOL)
+                    .append('.');
+        }
+        return description.toString();
     }
 
     @Override
@@ -147,19 +162,15 @@ public class CodeResolveTool implements EmbeddedTool {
     @Override
     public Map<String, Object> schema() {
         final var props = new HashMap<String, Object>();
-        props.put(
-                "op",
-                Schemas.str("Operation: `resolve` (default) returns relations of a symbol, `list` enumerates the "
-                        + "indexed Maven artifacts whose knowledge is available."));
-        props.put("symbol", Schemas.str("Fully-qualified symbol name to resolve (used by op=resolve)."));
+        props.put("op", Schemas.strEnum("resolve (default) or list all indexed Maven artifacts.", "list", "resolve"));
+        props.put("symbol", Schemas.str("Symbol for resolve: fully qualified or unique simple name."));
         props.put(
                 "relation",
-                Schemas.str("Relation to follow (op=resolve only): implements, extends, callers, callees, uses. "
+                Schemas.str("Graph filter: implements, extends, callers, callees, uses, imports, all. "
                         + "Default: implements+extends."));
-        props.put("artifact", Schemas.str("Optional artifact coordinate (g:a:v) hint to narrow the knowledge lookup."));
-        props.put(
-                "depth", Schemas.intProp("Max BFS depth. Unlimited (0) by default; set a positive value to bound it."));
-        props.put("max", Schemas.intProp("Max number of results, default 80."));
+        props.put("artifact", Schemas.str("Coordinate substring for Maven provider lookup."));
+        props.put("depth", Schemas.intProp("Max graph traversal depth (default 0, unlimited)."));
+        props.put("max", Schemas.intProp("Max graph results (default 80, cap 500)."));
         return Schemas.object(props, "op");
     }
 

@@ -293,7 +293,7 @@
                   <pattern>io/yupiik/ia/agent/report/charts\.js</pattern>
                 </resource>
                 <resource>
-                  <pattern>io/yupiik/ia/agent/core/skills/html-report/SKILL\.md</pattern>
+                  <pattern>io/yupiik/ia/agent/core/skills/do_html_report/SKILL\.md</pattern>
                 </resource>
                 <resource>
                   <pattern>io/yupiik/ia/agent/core/codegraph/.*\.class</pattern>

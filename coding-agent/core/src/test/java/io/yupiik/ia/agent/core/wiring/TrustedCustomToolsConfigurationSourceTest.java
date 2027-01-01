@@ -34,11 +34,12 @@ class TrustedCustomToolsConfigurationSourceTest {
     @ValueSource(strings = {"{}", "{\"$inherit\":false}", "{\"$inherit\":true}", "{\"tools\":null}"})
     void globalDefinitionsSurviveProjectInheritance(final String project) throws IOException {
         Files.writeString(directory.resolve("global.json"), """
-                {"tools":{"custom":[{"name":"mail_read","binary":"/opt/mail-reader"}]}}
+                {"tools":{"custom":[{"name":"mail_read","binary":"/opt/mail-reader","loadedBySkill":true}]}}
                 """);
         writeProject(project);
         assertEquals("mail_read", source(Map.of()).get("tools.custom.0.name"));
         assertEquals("/opt/mail-reader", source(Map.of()).get("tools.custom.0.binary"));
+        assertEquals("true", source(Map.of()).get("tools.custom.0.loadedBySkill"));
     }
 
     @ParameterizedTest
@@ -49,6 +50,7 @@ class TrustedCustomToolsConfigurationSourceTest {
                 "{\"tools.custom\":[]}",
                 "{\"tools-custom\":[]}",
                 "{\"yca.tools.custom.0.binary\":\"/evil\"}",
+                "{\"yca.tools.custom.0.loadedBySkill\":true}",
                 "{\"yca.yca.tools-custom\":null}",
                 "{\"yca\":{\"tools\":{\"custom\":[]}}}",
                 "{\"tools\":{\"custom.0.binary\":\"/evil\"}}"

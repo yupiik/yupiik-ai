@@ -13,6 +13,7 @@ import io.yupiik.ia.agent.core.configuration.CustomToolConfiguration;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
@@ -42,12 +43,22 @@ public class CustomToolCatalog {
             }
             final var schema = parseSchema(mapper, config.jsonSchema());
             // Constructing the descriptor canonicalizes and deeply freezes schema key order.
-            final var metadata =
-                    new CustomToolDescriptor(config.name(), config.description(), schema, config.readonly(), "");
-            final var revision = revision(mapper.toString(
-                    List.of(metadata.name(), metadata.description(), metadata.schema(), metadata.readonly())));
+            final var metadata = new CustomToolDescriptor(
+                    config.name(), config.description(), schema, config.readonly(), config.loadedBySkill(), "");
+            final var identity = new ArrayList<>(
+                    List.of(metadata.name(), metadata.description(), metadata.schema(), metadata.readonly()));
+            // Keep the existing revision for direct tools so their pinned descriptors remain valid.
+            if (metadata.loadedBySkill()) {
+                identity.add(true);
+            }
+            final var revision = revision(mapper.toString(identity));
             final var descriptor = new CustomToolDescriptor(
-                    metadata.name(), metadata.description(), metadata.schema(), metadata.readonly(), revision);
+                    metadata.name(),
+                    metadata.description(),
+                    metadata.schema(),
+                    metadata.readonly(),
+                    metadata.loadedBySkill(),
+                    revision);
             if (entries.putIfAbsent(config.name(), new CustomExecutableTool(config, descriptor, executor)) != null) {
                 throw new IllegalArgumentException("Duplicate custom tool name: " + config.name());
             }

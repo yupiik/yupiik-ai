@@ -1,9 +1,12 @@
 = Custom executable tools
 :minisite-breadcrumb: Home[../index.html] > Features[../features.html] > Custom executable tools
+:minisite-nav-next-link: custom-tool-nodejs.html
+:minisite-nav-next-label: Set up a Node.js custom tool
 
 Custom executable tools expose a trusted program as an ordinary yca `EmbeddedTool`.
 They do not require an MCP server, an MCP client or subprocess discovery.
-The model sees the configured name, description, parameter schema and read-only flag, not the executable settings or environment.
+When a tool is available to the model, it sees the configured name, description, parameter schema and read-only flag, not the executable settings or environment.
+For a complete working example, see xref:custom-tool-nodejs.adoc[Set up a Node.js custom tool].
 
 == Configure a tool
 
@@ -58,6 +61,33 @@ Arguments are a literal array passed directly to the program, without shell expa
 |`maxInputBytes` |`1048576` |Maximum UTF-8 input bytes, between 1 and 16777216.
 |`maxOutputBytes` |`1048576` |Combined stdout/stderr byte budget and separate rendered-result byte limit, between 1 and 16777216.
 |===
+
+== When to keep a tool directly available
+
+Keep a tool directly available when the model can use it from a short description and a few clear arguments.
+This is the default: omit `tools.custom[].loadedBySkill` or set it to `false`.
+For example, `mail_read` can answer "Show my five most recent messages" with a single call using `limit: 5`.
+The schema already specifies the valid range, so the description need not repeat it.
+This is a compact direct tool, not a separate configuration mode.
+
+=== When a skill helps
+
+Consider a skill for an occasional task that needs examples or formatting instructions, such as writing an HTML report with charts.
+Set `loadedBySkill` to `true` on the trusted custom tool and `as_tool: true` in the matching `SKILL.md` frontmatter.
+The names must match exactly, and the parameter schema stays in the tool's `jsonSchema`, not in a `tool_schema` field on the skill.
+Loading the skill does not grant permission to run the executable or bypass mode, agent, or sandbox rules.
+
+The model initially sees the skill listing rather than the tool schema.
+After a successful load, the tool becomes available on the next request and stays available while the complete load result remains in context.
+If compaction removes that result, the model must load the skill again.
+
+Deferring a tool saves space on requests that do not use it, but loading the skill can add a round trip on first use.
+If the model already needs the instructions, that round trip is part of the task anyway.
+
+In a small three-model comparison with simulated skill loading, keeping short tools direct and deferring only the report tool reduced idle input by about 6-8% and total tokens on first-use tasks by about 6-8%.
+Both the original and revised tool sets passed 46 of 48 task checks.
+These figures describe the whole tool set, not the savings from one custom tool.
+Provider caching can change the cost even when token counts fall.
 
 == Environment and executable protocol
 

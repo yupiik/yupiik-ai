@@ -52,7 +52,7 @@ class ProjectSkillJarsTest {
         try (final var jar = new JarOutputStream(Files.newOutputStream(artifact))) {
             for (final var entry : Map.of(
                             "META-INF/skills/review/SKILL.md", "Conventional instructions",
-                            "custom/instructions.md", "Custom instructions")
+                            "custom/instructions.md", "---\nas_tool: true\n---\nCustom instructions")
                     .entrySet()) {
                 jar.putNextEntry(new JarEntry(entry.getKey()));
                 jar.write(entry.getValue().getBytes(UTF_8));
@@ -83,7 +83,9 @@ class ProjectSkillJarsTest {
                     new SkillJar(settings, new FrontmatterParser()),
                     settings);
             assertEquals("Conventional instructions", loader.load(configuration.instance(), project, "review", null));
-            assertEquals("Custom instructions", loader.load(configuration.instance(), project, "other", null));
+            assertEquals(
+                    "---\nas_tool: true\n---\nCustom instructions",
+                    loader.load(configuration.instance(), project, "other", null));
             assertEquals(2, loader.sync(configuration.instance(), project));
 
             final var broken = repository.resolve("example/skills/2/skills-2.jar");

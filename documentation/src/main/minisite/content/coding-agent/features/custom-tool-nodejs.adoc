@@ -1,0 +1,113 @@
+= Set up a Node.js custom tool
+:minisite-breadcrumb: Home[../index.html] > Features[../features.html] > Custom executable tools[custom-tools.html] > Node.js setup
+:minisite-nav-prev-link: custom-tools.html
+:minisite-nav-prev-label: Custom executable tools
+
+Give YCA a local tool that calculates the average duration of a set of builds.
+You will test it directly first, then make it available only when the agent loads its skill.
+You need Node.js on the machine that runs YCA and access to your global YCA configuration.
+The example needs no packages, credentials or network access.
+
+== Write and test the script
+
+. Save the following as `build-average.cjs` in a directory you control outside the agent's writable workspace.
+The script reads a JSON object from `CUSTOM_TOOL_INPUT` (not stdin) and writes one `simple-json` response to stdout.
++
+[source,javascript]
+----
+const reply = (response) => process.stdout.write(`${JSON.stringify(response)}\n`);
+
+try {
+  const { minutes } = JSON.parse(process.env.CUSTOM_TOOL_INPUT);
+  if (!Array.isArray(minutes) || minutes.length === 0 || minutes.length > 100 ||
+      !minutes.every((value) => Number.isFinite(value) && value >= 0 && value <= 1440)) {
+    reply({ success: false, error: 'Provide 1 to 100 durations between 0 and 1440 minutes.' });
+  } else {
+    const average = minutes.reduce((sum, value) => sum + value, 0) / minutes.length;
+    reply({ result: `Average build duration: ${average.toFixed(2)} minutes.` });
+  }
+} catch {
+  reply({ success: false, error: 'Expected a JSON object with a minutes array.' });
+}
+----
+. From that directory, run the script with the same input variable YCA will use:
++
+[source,bash]
+----
+CUSTOM_TOOL_INPUT='{"minutes":[2,4,9]}' node build-average.cjs
+----
++
+You should see `{"result":"Average build duration: 5.00 minutes."}`.
+Keep stdout for the response; send any diagnostic logging to stderr.
+
+== Register and try the tool
+
+. Find the absolute path to the Node.js executable (for example with `command -v node`) and the absolute path to your script.
+YCA starts the executable directly and does not search `PATH` or expand shell syntax in `args`.
+. In your trusted global configuration (normally `~/.yupiik/coding-agent/configuration.json`), merge this entry into `tools.custom`, replacing the two example paths.
+Do not replace unrelated settings or put the tool definition in project configuration.
+`jsonSchema` is a string containing a JSON object schema.
+The script only calculates a value, so it can be marked `readonly`.
++
+[source,json]
+----
+{
+  "tools": {
+    "custom": [
+      {
+        "name": "build_average",
+        "description": "Calculate the average build duration from a list of durations in minutes.",
+        "binary": "/usr/bin/node",
+        "args": ["/home/you/local-tools/build-average.cjs"],
+        "jsonSchema": "{\"type\":\"object\",\"properties\":{\"minutes\":{\"type\":\"array\",\"items\":{\"type\":\"number\",\"minimum\":0,\"maximum\":1440},\"minItems\":1,\"maxItems\":100}},\"required\":[\"minutes\"],\"additionalProperties\":false}",
+        "readonly": true
+      }
+    ]
+  }
+}
+----
+. If you use the session sandbox, add `"custom:build_average"` to `sandbox.trustedIntegrations` in the same trusted global configuration only after reviewing the script and executable.
+This exact ID is required in addition to normal tool permissions.
+WARNING: Trust is not confinement: Node.js runs with the host process's access, outside the session's filesystem and network restrictions.
+Keep the executable, script and any dependencies outside agent-writable directories.
+Neither a filesystem approval nor a `sandbox_access` grant establishes integration trust.
+. Restart YCA and ask: "Use `build_average` to average three builds that took 2, 4 and 9 minutes."
+Check that the agent calls `build_average` and reports `5.00 minutes`.
+If the call is blocked, check the selected agent's tool restrictions and xref:permissions.adoc[tool permissions].
+
+== Make the tool available through a skill
+
+`tools.custom[].loadedBySkill` defaults to `false`, so the entry above needs no skill to be offered.
+Use the following steps when you want the agent to read task-specific instructions before it sees the tool schema.
+
+. Create `~/.yupiik/coding-agent/skills/build_average/SKILL.md` in your user skill directory.
+If you use `skills.exclusiveRoots`, put `build_average/SKILL.md` under one of the configured `skills.roots` instead.
+Use the exact tool name in both the directory and frontmatter.
++
+[source,markdown]
+----
+---
+name: build_average
+description: Summarize build durations as an average in minutes.
+as_tool: true
+---
+
+Convert all durations to minutes before calling `build_average`.
+For example, 90 seconds is 1.5 minutes.
+If a duration has no unit and the user has not supplied one elsewhere, ask rather than guessing.
+Report the average in minutes.
+----
+. Add `"loadedBySkill": true` to the `build_average` entry and restart YCA.
+Keep `jsonSchema` on the tool; do not add `tool_schema` to `SKILL.md`.
+. Ask: "Use the `build_average` skill to average builds that took 90 seconds and 2.5 minutes."
+Check that YCA loads the `build_average` skill first, then calls the tool and reports `2.00 minutes`.
+
+Initially the model sees the skill listing, not the executable tool's schema.
+A successful `skill` call makes the matched tool available on the next model request and on later requests while the complete load result remains in context.
+If compaction removes that result, the agent needs to load the skill again.
+
+If the tool does not appear, check that skills are enabled, that the matching skill is discoverable, and that your session permits the `skill` call.
+In a sandboxed session, check the xref:../tools.adoc#_sandboxed_java_tools[separate trust requirements for skill loading].
+Loading does not enable a disabled tool, bypass tool permissions or agent restrictions, let a write tool run in PLAN mode, or grant `custom:build_average` trust.
+
+See xref:custom-tools.adoc[Custom executable tools] for the full input/output contract and limits, and xref:html-report.adoc[Generate an HTML report] for a built-in tool that uses a matching skill.

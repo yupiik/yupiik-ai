@@ -1,3 +1,8 @@
+---
+name: do_html_report
+description: Write an HTML report from Markdown with optional KPI and chart widgets.
+as_tool: true
+---
 # Write an HTML report
 
 Call `do_html_report` with two strings: `path` (an absolute or workdir-relative `.html` filename) and `content` (the report source).

@@ -18,6 +18,7 @@ package io.yupiik.ia.agent.core.tools.builtin;
 import static io.yupiik.ia.agent.core.tools.Schemas.str;
 
 import io.yupiik.fusion.framework.api.scope.ApplicationScoped;
+import io.yupiik.ia.agent.core.skills.HtmlReportSkill;
 import io.yupiik.ia.agent.core.tools.EmbeddedTool;
 import io.yupiik.ia.agent.core.tools.Schemas;
 import io.yupiik.ia.agent.core.tools.ToolCategory;
@@ -41,12 +42,17 @@ public class HtmlReportTool implements EmbeddedTool {
 
     @Override
     public String name() {
-        return "do_html_report";
+        return HtmlReportSkill.NAME;
     }
 
     @Override
     public String description(final Path workdir) {
-        return "Write an HTML report. First load the html-report skill.";
+        return "Write an HTML report from Markdown.";
+    }
+
+    @Override
+    public boolean loadedBySkill() {
+        return true;
     }
 
     @Override

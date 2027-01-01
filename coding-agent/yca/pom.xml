@@ -218,7 +218,7 @@
                   <pattern>io/yupiik/ia/agent/report/charts\.js</pattern>
                 </resource>
                 <resource>
-                  <pattern>io/yupiik/ia/agent/core/skills/html-report/SKILL\.md</pattern>
+                  <pattern>io/yupiik/ia/agent/core/skills/do_html_report/SKILL\.md</pattern>
                 </resource>
                 <!-- parser .class bytes for the spawned-JVM native parse: SpawnedJvmGraphParser assembles these into a
                      throwaway jar at runtime (no jars embedded). Patterns are component-scoped (.* does not cross /), so
