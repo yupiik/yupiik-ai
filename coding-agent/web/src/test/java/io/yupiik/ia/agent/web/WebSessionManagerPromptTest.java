@@ -70,6 +70,7 @@ import io.yupiik.ia.agent.core.wiring.PrecisionDurationMarkerProvider;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -512,6 +513,55 @@ class WebSessionManagerPromptTest {
     }
 
     @Test
+    void resumePickerOffersRecentSessionsWithTitlesAndAcceptsOnlyAnOfferedId() throws Exception {
+        final var source = "source";
+        final var older = "saved-a";
+        final var recent = "saved-z";
+        completionSession(source);
+        completionSession(older);
+        completionSession(recent);
+        sessionStore.title(older, "Investigate a timeout");
+        sessionStore.title(recent, "Investigate a timeout");
+        final var files = (FileSessionStore) sessionStore;
+        Files.setLastModifiedTime(files.path(source), FileTime.fromMillis(1_000));
+        Files.setLastModifiedTime(files.path(older), FileTime.fromMillis(2_000));
+        Files.setLastModifiedTime(files.path(recent), FileTime.fromMillis(2_000));
+        final var env = manager.attach(source).env();
+
+        final var resume = slashCommands.dispatch("/resume", env).toCompletableFuture();
+        final var request = (Map<?, ?>) broker.requests.remove();
+        assertEquals("session.question", request.get("method"));
+        assertEquals(
+                Map.of(
+                        "prompt",
+                        "resume session",
+                        "picker",
+                        "resume",
+                        "options",
+                        List.of(
+                                Map.of("id", recent, "label", "Investigate a timeout", "description", recent),
+                                Map.of("id", older, "label", "Investigate a timeout", "description", older),
+                                Map.of("id", source, "label", source))),
+                request.get("params"));
+        assertTrue(manager.resolve(source, request.get("id").toString(), older));
+        assertEquals(ShellOutcome.none(), resume.get(5, TimeUnit.SECONDS));
+        final var opened = broker.frames.stream()
+                .map(this::readEvent)
+                .filter(frame -> "open-session".equals(frame.data().get("command")))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(source, opened.sessionId());
+        assertEquals(older, opened.data().get("id"));
+
+        broker.frames.clear();
+        final var rejected = slashCommands.dispatch("/resume", env).toCompletableFuture();
+        final var second = (Map<?, ?>) broker.requests.remove();
+        assertTrue(manager.resolve(source, second.get("id").toString(), "Investigate a timeout"));
+        assertEquals(ShellOutcome.status("resume cancelled"), rejected.get(5, TimeUnit.SECONDS));
+        assertTrue(broker.frames.stream().noneMatch(frame -> frame.contains("open-session")));
+    }
+
+    @Test
     void sourceLessCreationKeepsTheDefaultLazyStartup() {
         final var rpc = completionRpc(null, new SlashRegistry() {});
         final var target = rpc.createSession(null).get("id");
@@ -799,6 +849,34 @@ class WebSessionManagerPromptTest {
             assertThrows(IllegalArgumentException.class, () -> rpc.slashComplete(null, "/model ", 7));
             assertThrows(IllegalArgumentException.class, () -> rpc.slashComplete(" ", "/model ", 7));
         }
+    }
+
+    @Test
+    void resumeCompletionUsesTheWholeTitleQueryAndSerializesDescriptionsById() throws Exception {
+        completionSession("source");
+        completionSession("saved-a");
+        completionSession("saved-z");
+        sessionStore.title("saved-a", "Investigate a timeout");
+        sessionStore.title("saved-z", "Investigate a timeout regression");
+        final var files = (FileSessionStore) sessionStore;
+        Files.setLastModifiedTime(files.path("saved-a"), FileTime.fromMillis(2_000));
+        Files.setLastModifiedTime(files.path("saved-z"), FileTime.fromMillis(2_000));
+        final var rpc = completionRpc(null, new SlashRegistry() {});
+        final var query = "/resume a timeout";
+        final var suggestion =
+                rpc.slashComplete("source", query, query.length()).getFirst();
+        assertEquals(List.of("saved-z", "saved-a"), suggestion.items());
+        assertEquals("/resume ".length(), suggestion.replaceStart());
+        assertEquals(query.length(), suggestion.replaceEnd());
+        final var descriptions =
+                Map.of("saved-a", "Investigate a timeout", "saved-z", "Investigate a timeout regression");
+        assertEquals(descriptions, suggestion.descriptions());
+        assertEquals(
+                descriptions,
+                mapper.fromString(Map.class, mapper.toString(suggestion)).get("descriptions"));
+        assertEquals(
+                List.of("saved-a"),
+                rpc.slashComplete("source", "/resume saved-a", 15).getFirst().items());
     }
 
     @Test

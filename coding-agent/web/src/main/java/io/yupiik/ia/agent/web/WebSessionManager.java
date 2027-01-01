@@ -1383,7 +1383,7 @@ public class WebSessionManager implements AutoCloseable {
             AtomicBoolean cancelled) {}
 
     /** {@link ShellIO} bridging interactive requests (approval/question) to JSON-RPC over SSE. */
-    private final class WebShellIO implements ShellIO {
+    private final class WebShellIO implements WebSlashCommands.ResumePicker {
         private final ShellSession session;
         private final ReentrantLock pendingLock = new ReentrantLock();
         private final Map<String, PendingRequest> pendingRequests = new LinkedHashMap<>();
@@ -1422,6 +1422,22 @@ public class WebSessionManager implements AutoCloseable {
             params.put("prompt", title);
             params.put("options", new ArrayList<>(options));
             return askRpc(params).thenApply(v -> v instanceof String s ? Optional.of(s) : Optional.empty());
+        }
+
+        @Override
+        public CompletableFuture<Optional<String>> pickResumeSession(final Map<String, String> choices) {
+            final var options = choices.entrySet().stream()
+                    .map(choice ->
+                            choice.getValue().isBlank() || choice.getKey().equals(choice.getValue())
+                                    ? Map.of("id", choice.getKey(), "label", choice.getKey())
+                                    : Map.of(
+                                            "id", choice.getKey(),
+                                            "label", choice.getValue(),
+                                            "description", choice.getKey()))
+                    .toList();
+            return askRpc(Map.of("prompt", "resume session", "picker", "resume", "options", options))
+                    .thenApply(value ->
+                            value instanceof String id && choices.containsKey(id) ? Optional.of(id) : Optional.empty());
         }
 
         @Override

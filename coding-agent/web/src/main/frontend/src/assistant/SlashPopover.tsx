@@ -36,9 +36,17 @@ export function SlashPopover({ text, cursor, suggestion, visible, onAccept, inpu
       });
     }} />
     {suggestion.label && <div className="border-b px-3 py-1 text-xs font-bold uppercase" style={{ borderColor: 'var(--yca-border)', color: 'var(--yca-muted)' }}>{suggestion.label}</div>}
-    <ComposerPrimitive.TriggerPopoverItems>{(items) => items.map((item, index) =>
-      <ComposerPrimitive.TriggerPopoverItem key={item.id} item={item} index={index}
+    <ComposerPrimitive.TriggerPopoverItems>{(items) => items.map((item, index) => {
+      const description = suggestion.descriptions?.[item.label];
+      const hasDescription = typeof description === 'string' && description && description !== item.label;
+      return <ComposerPrimitive.TriggerPopoverItem key={item.id} item={item} index={index}
         onMouseDown={(event) => event.preventDefault()}
-        className="block w-full truncate px-3 py-1 text-left text-sm data-[highlighted]:bg-white/10">{item.label}</ComposerPrimitive.TriggerPopoverItem>)}</ComposerPrimitive.TriggerPopoverItems>
+        className="block w-full truncate px-3 py-1 text-left text-sm data-[highlighted]:bg-white/10">
+        {hasDescription ? <>
+          <span className="block truncate">{description}</span>
+          <span className="block truncate text-xs" style={{ color: 'var(--yca-muted)' }}>{item.label}</span>
+        </> : item.label}
+      </ComposerPrimitive.TriggerPopoverItem>;
+    })}</ComposerPrimitive.TriggerPopoverItems>
   </ComposerPrimitive.TriggerPopover>;
 }

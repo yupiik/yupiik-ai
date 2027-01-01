@@ -35,6 +35,7 @@ import io.yupiik.ia.agent.core.llm.Message;
 import io.yupiik.ia.agent.core.llm.ToolCall;
 import io.yupiik.ia.agent.core.llm.ToolCall.FunctionCall;
 import io.yupiik.ia.agent.testing.TestJsonMapper;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -42,6 +43,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -801,18 +803,66 @@ class SessionStoreTest {
     @FusionSupport(modules = StoreModule.class)
     class ListAndLastSession {
         @Test
-        void listAndLastSession() {
+        void listAndLastSessionBreakTimestampTiesById() throws Exception {
             final var store = newStore();
             final var first = store.create();
             final var second = store.create();
-            store.append(first, SessionEntry.of(1, "user", "x", null, null));
+            final var timestamp = FileTime.fromMillis(1_000);
+            Files.setLastModifiedTime(store.path(first), timestamp);
+            Files.setLastModifiedTime(store.path(second), timestamp);
 
-            final var infos = store.list();
-            assertEquals(2, infos.size());
-            final var ids = infos.stream().map(SessionStore.SessionInfo::id).toList();
-            assertTrue(ids.contains(first));
-            assertTrue(ids.contains(second));
-            assertTrue(ids.contains(store.lastSessionId()));
+            final var expected = List.of(first, second).stream()
+                    .sorted(Comparator.reverseOrder())
+                    .toList();
+            assertEquals(
+                    expected,
+                    store.list().stream().map(SessionStore.SessionInfo::id).toList());
+            assertEquals(expected.getFirst(), store.lastSessionId());
+        }
+    }
+
+    @Nested
+    @FusionSupport(modules = StoreModule.class)
+    class ListCanonicalTranscript {
+        @Test
+        void listUsesCanonicalTranscriptMetadataForEachSessionId() throws Exception {
+            final var store = newStore();
+            final var id = store.create();
+            final var other = store.create();
+            Files.setLastModifiedTime(store.path(other), FileTime.fromMillis(3_000));
+            final var otherInfo = new SessionStore.SessionInfo(other, 3_000, 0);
+
+            final var copies = List.of(
+                    store.path(id),
+                    store.sessionDir(id).resolve(id + ".jsonl.gz"),
+                    store.dir().resolve(id + ".jsonl"),
+                    store.dir().resolve(id + ".jsonl.gz"));
+            final var timestamps = List.of(1_000L, 2_000L, 4_000L, 5_000L);
+            for (int i = 0; i < copies.size(); i++) {
+                final var copy = copies.get(i);
+                final var content = mapper.toString(SessionEntry.of(1, "user", "copy " + i, null, null)) + "\n";
+                if (copy.getFileName().toString().endsWith(".gz")) {
+                    try (final var out = new GZIPOutputStream(Files.newOutputStream(copy))) {
+                        out.write(content.getBytes(StandardCharsets.UTF_8));
+                    }
+                } else {
+                    Files.writeString(copy, content);
+                }
+                Files.setLastModifiedTime(copy, FileTime.fromMillis(timestamps.get(i)));
+            }
+
+            // Stale copies are newer; remove each canonical copy in turn to exercise load's fallback order.
+            for (int i = 0; i < copies.size(); i++) {
+                final var canonical = copies.get(i);
+                assertEquals("copy " + i, store.load(id).getFirst().content());
+                final var info = new SessionStore.SessionInfo(id, timestamps.get(i), Files.size(canonical));
+                final var expected = info.modifiedAt() < otherInfo.modifiedAt()
+                        ? List.of(otherInfo, info)
+                        : List.of(info, otherInfo);
+                assertEquals(expected, store.list());
+                assertEquals(expected.getFirst().id(), store.lastSessionId());
+                Files.delete(canonical);
+            }
         }
     }
 

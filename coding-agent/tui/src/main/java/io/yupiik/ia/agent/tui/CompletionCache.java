@@ -16,6 +16,7 @@
 package io.yupiik.ia.agent.tui;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -54,7 +55,7 @@ public final class CompletionCache {
     private volatile boolean toolsLoaded;
     private volatile List<String> servers = List.of();
     private volatile boolean serversLoaded;
-    private volatile List<String> sessions = List.of();
+    private volatile Map<String, String> sessions = Map.of();
     private volatile boolean sessionsLoaded;
 
     // provider-scoped slices (lazy per provider)
@@ -127,7 +128,7 @@ public final class CompletionCache {
 
     /* ---------------- application-scoped: sessions ---------------- */
 
-    public List<String> sessions() {
+    public Map<String, String> sessions() {
         return sessions;
     }
 
@@ -143,16 +144,16 @@ public final class CompletionCache {
         sessionsLoading.set(false);
     }
 
-    public void sessions(final List<String> value) {
-        sessions = value == null ? List.of() : value;
+    public void sessions(final Map<String, String> value) {
+        sessions = value == null ? Map.of() : value;
         sessionsLoaded = true;
         changed();
     }
 
-    /** Drops the loaded flag so the next completion re-fetches (a tab was created or closed). */
+    /** Drops the loaded flag so the next completion re-fetches after a session change. */
     public void refreshSessions() {
         sessionsLoaded = false;
-        sessions = List.of();
+        sessions = Map.of();
     }
 
     /* ---------------- provider-scoped: models ---------------- */

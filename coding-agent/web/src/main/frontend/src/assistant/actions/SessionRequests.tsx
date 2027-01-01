@@ -52,19 +52,27 @@ function RequestDialog({ request, onAnswer, pendingCount = 1 }: Omit<SessionRequ
   const [submitted, setSubmitted] = useState(false);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [picker, setPicker] = useState<string[]>([]);
+  const [sessionFilter, setSessionFilter] = useState('');
   const params = request.params;
   const approval = request.method === 'session.approval';
   const qs = questions(params);
   const isPicker = !approval && qs.length === 0 && Array.isArray(params.options);
+  const resumePicker = isPicker && request.method === 'session.question' && params.picker === 'resume';
   const pickerOptions = (Array.isArray(params.options) ? params.options : []).flatMap((option, index) => {
     if (typeof option === 'string') {
       return [{ id: String(index), label: option, answer: option }];
     }
     if (option && typeof option.id === 'string' && typeof option.label === 'string') {
-      return [{ id: option.id as string, label: option.label as string, answer: option.id as string }];
+      return [{ id: option.id as string, label: option.label as string, answer: option.id as string,
+        description: resumePicker ? text(option.description) : undefined }];
     }
     return [];
   });
+  const filter = sessionFilter.trim().toLowerCase();
+  const visiblePickerOptions = resumePicker && filter
+    ? pickerOptions.filter(({ id, label }) => id.toLowerCase().includes(filter) || label.toLowerCase().includes(filter))
+    : pickerOptions;
+  const selectedOption = visiblePickerOptions.find((option) => option.id === picker[0]);
   const confirmation = !approval && !isPicker && qs.length === 0;
   const freeText = qs.length === 1 && qs[0].options.length === 0 && !qs[0].multiple;
 
@@ -165,14 +173,24 @@ function RequestDialog({ request, onAnswer, pendingCount = 1 }: Omit<SessionRequ
               className="max-w-none whitespace-pre-wrap break-words" />
           ) : isPicker ? (
             <>
-              <OptionList aria-label={text(params.prompt, 'Select an option')} options={pickerOptions}
-                value={picker} onValueChange={setPicker} disabled={busy} className="max-w-none" />
+              {resumePicker && <>
+                <label className="mb-2 block text-xs">
+                  Filter sessions by title or ID
+                  <input type="search" value={sessionFilter} onChange={(event) => {
+                    setSessionFilter(event.target.value);
+                    setPicker([]);
+                  }} className="mt-1 w-full rounded border border-[var(--yca-border)] bg-[var(--yca-panel)] p-2 text-sm" />
+                </label>
+                {visiblePickerOptions.length === 0 && <p role="status" className="py-2 text-sm">No matching sessions</p>}
+              </>}
+              <OptionList aria-label={text(params.prompt, 'Select an option')} options={visiblePickerOptions}
+                value={picker} onValueChange={(ids) => setPicker(resumePicker ? ids.slice(-1) : ids)}
+                disabled={busy} className="max-w-none" />
               <div className="mt-3 flex justify-end gap-2">
                 <button type="button" className={`${ghostButton} px-3 py-2 text-xs`} onClick={cancel}>Cancel</button>
-                <button type="button" className={`${inkButton} px-3 py-2 text-xs`} disabled={picker.length === 0} onClick={() => {
-                  const selected = pickerOptions.find((option) => option.id === picker[0]);
-                  if (selected) {
-                    void answer(selected.answer);
+                <button type="button" className={`${inkButton} px-3 py-2 text-xs`} disabled={!selectedOption} onClick={() => {
+                  if (selectedOption) {
+                    void answer(selectedOption.answer);
                   }
                 }}>Select</button>
               </div>

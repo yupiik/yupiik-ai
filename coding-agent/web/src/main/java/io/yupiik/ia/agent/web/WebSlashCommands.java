@@ -24,20 +24,21 @@ import io.yupiik.ia.agent.core.cli.slash.SlashGroup;
 import io.yupiik.ia.agent.core.configuration.CodingAgentConfiguration;
 import io.yupiik.ia.agent.core.session.SessionStore;
 import io.yupiik.ia.agent.core.shell.ShellEnv;
+import io.yupiik.ia.agent.core.shell.ShellIO;
 import io.yupiik.ia.agent.core.shell.ShellOutcome;
 import io.yupiik.ia.agent.core.shell.ShellSession;
-import io.yupiik.ia.agent.core.shell.slash.ArgCompletion;
 import io.yupiik.ia.agent.core.shell.slash.OpendiffCommands;
+import io.yupiik.ia.agent.core.shell.slash.SessionCommands;
 import io.yupiik.ia.agent.core.shell.slash.SlashAction;
 import io.yupiik.ia.agent.core.shell.slash.SlashCommand;
 import io.yupiik.ia.agent.core.shell.slash.SlashCommandSet;
 import io.yupiik.ia.agent.core.shell.slash.SlashRegistry;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.BiFunction;
@@ -46,7 +47,6 @@ import java.util.regex.Pattern;
 /** Web overrides precede shared handlers; the resulting registry also drives help and completion. */
 @DefaultScoped
 public class WebSlashCommands {
-    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private static final Pattern OPENDIFF_COMMAND = Pattern.compile("(?is)^/opendiff(?:\\s.*)?$");
     private final SlashRegistry registry;
     private final CodingAgentConfiguration configuration;
@@ -102,25 +102,20 @@ public class WebSlashCommands {
                 }));
         commands.add(
                 command(shared, "new", (arg, env) -> open(env, frontend(env).createSession())));
-        commands.add(SlashCommand.of(
-                spec(shared, "resume"), ArgCompletion.from("session", ArgCompletion.Env::sessions), (arg, env) -> {
-                    if (!arg.isBlank()) {
-                        return CompletableFuture.completedStage(resume(store, env, arg));
-                    }
-                    final var ids = store.list().stream()
-                            .sorted(Comparator.comparingLong(SessionStore.SessionInfo::modifiedAt)
-                                    .reversed())
-                            .map(info -> info.id() + "  " + store.summary(info.id()))
-                            .toList();
-                    if (ids.isEmpty()) {
-                        return CompletableFuture.completedStage(ShellOutcome.status("no session to resume"));
-                    }
-                    return env.io()
-                            .pick("resume session", ids)
-                            .thenApply(selected -> selected.map(value ->
-                                            resume(store, env, WHITESPACE.split(value, 2)[0]))
-                                    .orElseGet(() -> ShellOutcome.status("resume cancelled")));
-                }));
+        commands.add(SlashCommand.of(spec(shared, "resume"), SessionCommands.RESUME_COMPLETION, (arg, env) -> {
+            if (!arg.isBlank()) {
+                return CompletableFuture.completedStage(resume(store, env, arg));
+            }
+            final var choices = SessionCommands.sessionDescriptions(store);
+            if (choices.isEmpty()) {
+                return CompletableFuture.completedStage(ShellOutcome.status("no session to resume"));
+            }
+            final var picked = env.io() instanceof ResumePicker picker
+                    ? picker.pickResumeSession(choices)
+                    : env.io().pick("resume session", List.copyOf(choices.keySet()));
+            return picked.thenApply(selected -> selected.map(id -> resume(store, env, id))
+                    .orElseGet(() -> ShellOutcome.status("resume cancelled")));
+        }));
         commands.add(command(shared, "shortcuts", (arg, env) -> ShellOutcome.transcript("""
                 ## Web keyboard shortcuts
 
@@ -175,6 +170,11 @@ public class WebSlashCommands {
 
     public SlashRegistry registry() {
         return registry;
+    }
+
+    /** Web IO can present searchable summaries without using display text as the answer. */
+    interface ResumePicker extends ShellIO {
+        CompletionStage<Optional<String>> pickResumeSession(Map<String, String> choices);
     }
 
     public CompletionStage<ShellOutcome> dispatch(final String text, final ShellEnv env) {

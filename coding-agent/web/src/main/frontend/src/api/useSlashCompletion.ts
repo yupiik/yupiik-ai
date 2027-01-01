@@ -6,6 +6,7 @@ export type SlashSuggestion = {
   replaceStart: number;
   replaceEnd: number;
   label: string;
+  descriptions?: Record<string, string>;
 };
 
 export const NO_SUGGESTION: SlashSuggestion = { items: [], replaceStart: 0, replaceEnd: 0, label: '' };

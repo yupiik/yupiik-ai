@@ -29,6 +29,10 @@ Start any shell on an existing session with `run --session <id>`, `cli --session
 Alternatively, use `--context <file>` to name the session from a JSONL file.
 In the TUI, `/resume <id>` switches to another session and `go` resumes its last turn.
 
+In the TUI and web chat, submit `/resume` to open the session picker, or type `/resume ` followed by a title fragment or ID to get suggestions.
+Both lists put the most recently modified transcripts first; opening a session without changing its transcript does not move it to the top.
+Selecting a suggestion inserts only the session ID.
+
 Each session has a directory under `~/.yupiik/coding-agent/sessions/<id>/`:
 
 [options="header"]
