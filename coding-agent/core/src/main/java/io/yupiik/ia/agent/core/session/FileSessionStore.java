@@ -2041,27 +2041,30 @@ public class FileSessionStore implements SessionStore {
         try (final Stream<Path> files = storedSessions()) {
             return files.map(f -> {
                         final var name = f.getFileName().toString();
-                        final String id;
-                        final Path stat;
                         if (Files.isDirectory(f)) {
-                            id = name;
-                            stat = Files.isRegularFile(f.resolve(name + JSONL_SUFFIX))
-                                    ? f.resolve(name + JSONL_SUFFIX)
-                                    : f.resolve(name + GZ_SUFFIX);
-                        } else {
-                            id = name.endsWith(JSONL_SUFFIX)
-                                    ? name.substring(0, name.length() - JSONL_SUFFIX.length())
-                                    : name.substring(0, name.length() - GZ_SUFFIX.length());
-                            stat = f;
+                            return name;
+                        }
+                        return name.endsWith(JSONL_SUFFIX)
+                                ? name.substring(0, name.length() - JSONL_SUFFIX.length())
+                                : name.substring(0, name.length() - GZ_SUFFIX.length());
+                    })
+                    .distinct()
+                    .<SessionInfo>mapMulti((id, sessions) -> {
+                        final var source = resolveLoadSource(id);
+                        if (source == null) {
+                            return;
                         }
                         try {
-                            return new SessionInfo(
-                                    id, Files.getLastModifiedTime(stat).toMillis(), Files.size(stat));
+                            final var stat = Files.readAttributes(source.path(), BasicFileAttributes.class);
+                            sessions.accept(
+                                    new SessionInfo(id, stat.lastModifiedTime().toMillis(), stat.size()));
                         } catch (final IOException e) {
-                            return new SessionInfo(id, 0, 0);
+                            sessions.accept(new SessionInfo(id, 0, 0));
                         }
                     })
-                    .sorted(Comparator.comparingLong(SessionInfo::modifiedAt).reversed())
+                    .sorted(Comparator.comparingLong(SessionInfo::modifiedAt)
+                            .reversed()
+                            .thenComparing(SessionInfo::id, Comparator.reverseOrder()))
                     .toList();
         } catch (final IOException e) {
             return List.of();

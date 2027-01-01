@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -37,7 +38,12 @@ import java.util.regex.Pattern;
 public final class CompletionEngine {
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     /** A completion candidate: the range of text to replace and the matches. */
-    public record Suggestion(List<String> items, int replaceStart, int replaceEnd, String label) {
+    public record Suggestion(
+            List<String> items, int replaceStart, int replaceEnd, String label, Map<String, String> descriptions) {
+        public Suggestion(final List<String> items, final int replaceStart, final int replaceEnd, final String label) {
+            this(items, replaceStart, replaceEnd, label, Map.of());
+        }
+
         public boolean empty() {
             return items == null || items.isEmpty();
         }
@@ -141,14 +147,15 @@ public final class CompletionEngine {
             final var result = completion.complete("", text.substring(argumentStart, cursor), env);
             return result.empty()
                     ? Suggestion.none()
-                    : new Suggestion(result.items(), argumentStart, text.length(), result.label());
+                    : new Suggestion(
+                            result.items(), argumentStart, text.length(), result.label(), result.descriptions());
         }
         final var result = completion.complete(arg, prefixInner, env);
         if (result.empty()) {
             return Suggestion.none();
         }
         final var label = result.label() == null || result.label().isBlank() ? "complete" : result.label();
-        return new Suggestion(result.items(), tokenStart, cursor, label);
+        return new Suggestion(result.items(), tokenStart, cursor, label, result.descriptions());
     }
 
     private Suggestion complete(

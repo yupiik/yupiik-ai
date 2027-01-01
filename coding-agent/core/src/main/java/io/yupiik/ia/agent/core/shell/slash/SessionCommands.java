@@ -32,7 +32,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -55,6 +57,54 @@ public class SessionCommands implements SlashCommandSet {
 
     private static final int RESUME_PAGE_SIZE = 50;
     private static final int RESUME_SUMMARY_WIDTH = 80;
+
+    public static final ArgCompletion RESUME_COMPLETION = new ArgCompletion() {
+        @Override
+        public boolean wholeArgument() {
+            return true;
+        }
+
+        @Override
+        public Result complete(final String arg, final String token, final Env env) {
+            final var query = token.strip().toLowerCase(Locale.ROOT);
+            final var items = new ArrayList<String>();
+            final var descriptions = new LinkedHashMap<String, String>();
+            env.sessionDescriptions().forEach((id, summary) -> {
+                if (id.toLowerCase(Locale.ROOT).contains(query)
+                        || summary.toLowerCase(Locale.ROOT).contains(query)) {
+                    items.add(id);
+                    if (!summary.isBlank()) {
+                        descriptions.put(id, summary);
+                    }
+                }
+            });
+            return new Result("session", items, descriptions);
+        }
+    };
+
+    /** Shared ordering for resume pickers and completion, independent of the store implementation. */
+    public static List<SessionStore.SessionInfo> recentSessions(final SessionStore store) {
+        return store == null
+                ? List.of()
+                : store.list().stream()
+                        .sorted(Comparator.comparingLong(SessionStore.SessionInfo::modifiedAt)
+                                .reversed()
+                                .thenComparing(SessionStore.SessionInfo::id, Comparator.reverseOrder()))
+                        .toList();
+    }
+
+    /** IDs in picker order with the matching one-line summaries, separate from inserted text. */
+    public static Map<String, String> sessionDescriptions(final SessionStore store) {
+        final var descriptions = new LinkedHashMap<String, String>();
+        for (final var session : recentSessions(store)) {
+            descriptions.put(session.id(), resumeSummary(store, session.id()));
+        }
+        return Collections.unmodifiableMap(descriptions);
+    }
+
+    private static String resumeSummary(final SessionStore store, final String id) {
+        return SlashRegistry.firstLine(store.summary(id), RESUME_SUMMARY_WIDTH).strip();
+    }
 
     private static final String TRANSCRIPT = "transcript";
     private static final String CHECK = "check";
@@ -160,7 +210,7 @@ public class SessionCommands implements SlashCommandSet {
                         })),
                 SlashCommand.of(
                         new SlashCommandSpec("/resume", "<id>", "resume an existing session", SlashGroup.SESSION),
-                        ArgCompletion.from("session", ArgCompletion.Env::sessions),
+                        RESUME_COMPLETION,
                         this::resume),
                 SlashCommand.of(
                         new SlashCommandSpec("/quit", null, "leave the session (or Ctrl-D)", SlashGroup.SESSION),
@@ -205,14 +255,8 @@ public class SessionCommands implements SlashCommandSet {
         if (!arg.isBlank()) {
             return CompletableFuture.completedStage(doResume(arg.strip(), env));
         }
-        // most recent first regardless of the store implementation; the id tie-breaker
-        // (also descending) makes the ordering absolute so pagination never reshuffles pages
-        final var labels = sessionStore.list().stream()
-                .sorted(Comparator.comparingLong(SessionStore.SessionInfo::modifiedAt)
-                        .reversed()
-                        .thenComparing(SessionStore.SessionInfo::id, Comparator.reverseOrder()))
-                .map(this::labelOf)
-                .toList();
+        final var labels =
+                recentSessions(sessionStore).stream().map(this::labelOf).toList();
         if (labels.isEmpty()) {
             return CompletableFuture.completedStage(ShellOutcome.status("no session to resume"));
         }
@@ -227,9 +271,8 @@ public class SessionCommands implements SlashCommandSet {
     }
 
     private String labelOf(final SessionStore.SessionInfo session) {
-        final var summary = sessionStore.summary(session.id());
-        return session.id() + "  (" + session.sizeBytes() + " bytes)"
-                + (summary.isBlank() ? "" : " -- " + SlashRegistry.firstLine(summary, RESUME_SUMMARY_WIDTH));
+        final var summary = resumeSummary(sessionStore, session.id());
+        return session.id() + "  (" + session.sizeBytes() + " bytes)" + (summary.isBlank() ? "" : " -- " + summary);
     }
 
     private ShellOutcome doResume(final String id, final ShellEnv env) {

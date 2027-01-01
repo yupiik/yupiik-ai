@@ -39,6 +39,7 @@ import io.yupiik.ia.agent.core.shell.slash.AcpShell;
 import io.yupiik.ia.agent.core.shell.slash.ArgCompletion;
 import io.yupiik.ia.agent.core.shell.slash.CompletionEngine;
 import io.yupiik.ia.agent.core.shell.slash.CompletionSources;
+import io.yupiik.ia.agent.core.shell.slash.SessionCommands;
 import io.yupiik.ia.agent.core.shell.slash.SlashRegistry;
 import io.yupiik.ia.agent.core.wiring.ProviderManager;
 import java.io.IOException;
@@ -176,6 +177,11 @@ public class WebJsonRpc {
                     @Override
                     public List<String> sessions() {
                         return CompletionSources.sessionsOf(sessionStore);
+                    }
+
+                    @Override
+                    public Map<String, String> sessionDescriptions() {
+                        return SessionCommands.sessionDescriptions(sessionStore);
                     }
 
                     @Override
@@ -882,7 +888,8 @@ public class WebJsonRpc {
                 suggestion.items() == null ? List.of() : suggestion.items(),
                 suggestion.replaceStart(),
                 suggestion.replaceEnd(),
-                suggestion.label() == null ? "" : suggestion.label()));
+                suggestion.label() == null ? "" : suggestion.label(),
+                suggestion.descriptions()));
     }
 
     @JsonRpc(value = "codeGraph.status", documentation = "Reports the structural code graph freshness and statistics.")
@@ -1064,7 +1071,8 @@ public class WebJsonRpc {
     public record SlashCommandCatalog(String name, String command, String usage, String group, String description) {}
 
     @JsonModel
-    public record CompletionSuggestion(List<String> items, int replaceStart, int replaceEnd, String label) {}
+    public record CompletionSuggestion(
+            List<String> items, int replaceStart, int replaceEnd, String label, Map<String, String> descriptions) {}
 
     @JsonModel
     public record TodoDto(String content, String status) {}

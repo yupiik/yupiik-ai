@@ -54,9 +54,38 @@ describe('SessionRequests mounted interactions', () => {
     ] }, 'session.question'));
     const choices = Array.from(host.querySelectorAll('button')).filter((option) => option.textContent?.trim() === 'Read (allow_once)');
     await act(async () => { choices[1].click(); });
+    expect(host.querySelector('input[type="search"]')).toBeNull();
     expect(onAnswer).not.toHaveBeenCalled();
     await click('Select');
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith(1, 'b');
+  });
+
+  it('filters only the resume picker by title or ID and answers with the ID', async () => {
+    render(request({ prompt: 'resume session', picker: 'resume', options: [
+      { id: 'new-id', label: 'Beta refactor', description: 'new-id' },
+      { id: 'old-id', label: 'Alpha refactor', description: 'old-id' },
+      { id: 'untitled', label: 'untitled' },
+    ] }, 'session.question'));
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const choices = () => [...host.querySelectorAll<HTMLButtonElement>('[data-slot="option-list"] button')];
+    expect(document.activeElement).toBe(search);
+    expect(choices().map((choice) => choice.textContent?.trim())).toEqual([
+      'Beta refactornew-id', 'Alpha refactorold-id', 'untitled',
+    ]);
+    act(() => choices()[0].click());
+    act(() => choices()[1].click());
+    expect(choices().map((choice) => choice.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false']);
+    input(search, ' missing ');
+    expect(host.textContent).toContain('No matching sessions');
+    expect(button('Select').disabled).toBe(true);
+    input(search, ' OLD-ID ');
+    expect(choices().map((choice) => choice.textContent?.trim())).toEqual(['Alpha refactorold-id']);
+    input(search, ' REFACTOR ');
+    expect(choices().map((choice) => choice.textContent?.trim())).toEqual(['Beta refactornew-id', 'Alpha refactorold-id']);
+    await act(async () => { choices()[1].click(); });
+    expect(onAnswer).not.toHaveBeenCalled();
+    await click('Select');
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(1, 'old-id');
   });
   it('renders nothing without a request', () => {
     render(null);

@@ -24,19 +24,49 @@ import io.yupiik.ia.agent.core.cli.slash.SlashCommandSpec;
 import io.yupiik.ia.agent.core.cli.slash.SlashGroup;
 import io.yupiik.ia.agent.core.shell.slash.ArgCompletion;
 import io.yupiik.ia.agent.core.shell.slash.CompletionEngine;
+import io.yupiik.ia.agent.core.shell.slash.SessionCommands;
 import io.yupiik.ia.agent.core.shell.slash.SlashCommand;
 import io.yupiik.ia.agent.core.shell.slash.SlashCommandSet;
 import io.yupiik.ia.agent.core.shell.slash.SlashRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class CompletionEngineTest {
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+
+    @Test
+    void resumeSearchKeepsRecencyAndReplacesTheWholeQueryWithOnlyTheId() {
+        final var completion = new CompletionEngine(registry(), new ArgCompletion.Env() {
+            @Override
+            public Map<String, String> sessionDescriptions() {
+                final var sessions = new LinkedHashMap<String, String>();
+                sessions.put("z-new", "Database cleanup review");
+                sessions.put("a-old", "Database cleanup follow-up");
+                sessions.put("middle", "");
+                return sessions;
+            }
+        });
+        assertEquals(
+                List.of("z-new", "a-old", "middle"),
+                completion.suggest("/resume ", 8).items());
+        assertEquals(List.of("a-old"), completion.suggest("/resume A-OLD", 13).items());
+        final var input = "/resume DATABASE cleanup suffix";
+        final var suggestion = completion.suggest(input, "/resume DATABASE cleanup".length());
+        assertEquals(List.of("z-new", "a-old"), suggestion.items());
+        assertEquals("Database cleanup review", suggestion.descriptions().get("z-new"));
+        assertEquals(
+                "/resume z-new",
+                input.substring(0, suggestion.replaceStart())
+                        + suggestion.items().getFirst()
+                        + input.substring(suggestion.replaceEnd()));
+    }
     /** The same shape ConfigCommands registers for /model. */
     private static final ArgCompletion MODEL_COMPLETION = (arg, token, env) -> {
         if (arg == null || arg.isBlank()) {
@@ -70,7 +100,7 @@ class CompletionEngineTest {
                         SlashGroup.CONFIG),
                 spec("/provider", ArgCompletion.from("provider", ArgCompletion.Env::providers), SlashGroup.CONFIG),
                 spec("/agent", ArgCompletion.from("agent", ArgCompletion.Env::agents), SlashGroup.CONFIG),
-                spec("/resume", ArgCompletion.from("session", ArgCompletion.Env::sessions), SlashGroup.SESSION),
+                spec("/resume", SessionCommands.RESUME_COMPLETION, SlashGroup.SESSION),
                 spec("/tools", ArgCompletion.from("tool", ArgCompletion.Env::tools), SlashGroup.INSPECT),
                 spec("/mode", ArgCompletion.options("build", "plan"), SlashGroup.CONFIG),
                 spec(

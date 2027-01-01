@@ -19,8 +19,10 @@ import io.yupiik.ia.agent.core.acp.AcpControls;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Function;
 
 /**
@@ -35,9 +37,14 @@ import java.util.function.Function;
 public interface ArgCompletion {
 
     /** Completion outcome: the label shown by the shell UI (null = generic) and the proposed items. */
-    record Result(String label, List<String> items) {
+    record Result(String label, List<String> items, Map<String, String> descriptions) {
         public Result {
             items = items == null ? List.of() : List.copyOf(items);
+            descriptions = Map.copyOf(descriptions);
+        }
+
+        public Result(final String label, final List<String> items) {
+            this(label, items, Map.of());
         }
 
         public boolean empty() {
@@ -89,6 +96,15 @@ public interface ArgCompletion {
 
         default List<String> sessions() {
             return List.of();
+        }
+
+        /** Session IDs in display order, with an empty description for untitled sessions. */
+        default Map<String, String> sessionDescriptions() {
+            final var descriptions = new LinkedHashMap<String, String>();
+            for (final var id : sessions()) {
+                descriptions.put(id, "");
+            }
+            return descriptions;
         }
 
         default List<String> tools() {

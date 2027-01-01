@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -93,10 +94,10 @@ class CompletionCacheTest {
         assertFalse(cache.beginServersLoad());
 
         assertTrue(cache.beginSessionsLoad());
-        cache.sessions(List.of("s1"));
+        cache.sessions(Map.of("s1", "First title"));
         cache.endSessionsLoad();
         assertTrue(cache.sessionsLoaded());
-        assertFalse(cache.beginSessionsLoad(), "sessions are loaded once until a tab changes");
+        assertFalse(cache.beginSessionsLoad(), "sessions are loaded once until invalidated");
         cache.refreshSessions();
         assertFalse(cache.sessionsLoaded(), "refreshing sessions drops the loaded flag for a re-fetch");
         assertTrue(cache.beginSessionsLoad());
@@ -116,7 +117,7 @@ class CompletionCacheTest {
     @Test
     void refreshSessionsClearsTheCachedList() {
         final var cache = new CompletionCache(null);
-        cache.sessions(List.of("s1", "s2"));
+        cache.sessions(Map.of("s1", "First title", "s2", ""));
         cache.refreshSessions();
         assertTrue(cache.sessions().isEmpty());
         assertFalse(cache.sessionsLoaded());

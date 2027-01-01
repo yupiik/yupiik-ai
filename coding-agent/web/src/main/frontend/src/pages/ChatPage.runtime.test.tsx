@@ -17,7 +17,14 @@ const rpc = vi.hoisted(() => vi.fn(async (method: string, params: Record<string,
   }
   if (method === 'session.queuedList') { return { prompts: state.queued }; }
   if (method === 'session.queuedCount') { return { count: state.queued.length }; }
-  if (method === 'slash.complete') { return [{ label: 'Commands', replaceStart: 0, replaceEnd: String(params.text).length, items: ['/help', '/model'] }]; }
+  if (method === 'slash.complete') {
+    const text = String(params.text);
+    if (text.startsWith('/resume ')) {
+      return [{ label: 'Sessions', replaceStart: 8, replaceEnd: text.length, items: ['z-session', 'a-session'],
+        descriptions: { 'z-session': 'Fix a flaky test' } }];
+    }
+    return [{ label: 'Commands', replaceStart: 0, replaceEnd: text.length, items: ['/help', '/model'] }];
+  }
   return { mode: 'plan' };
 }));
 vi.mock('../api/rpc', () => ({ call: rpc, onServerRequest: () => () => {} }));
@@ -690,6 +697,22 @@ describe('mounted external-store chat integration', () => {
     expect(host.querySelector('[role="listbox"]')).toBeNull();
     await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
     expect(rpc).toHaveBeenCalledWith('session.input', { id: 'test', text: '/help' });
+  });
+  it.each(['click', 'Tab'])('shows resume titles first and inserts the ID on %s', async (action) => {
+    render(); await settle(); type('/resume flaky test');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 170)); });
+    const options = [...host.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual(['Fix a flaky testz-session', 'a-session']);
+    const input = host.querySelector('textarea')!;
+    await act(async () => {
+      if (action === 'click') {
+        options[0].click();
+      } else {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      }
+    });
+    expect(input.value).toBe('/resume z-session');
+    expect(rpc).not.toHaveBeenCalledWith('session.input', expect.anything());
   });
   it('dismisses completions on Escape until text changes and ignores IME Enter', async () => {
     render(); await settle(); type('/he');

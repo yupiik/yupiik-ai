@@ -111,6 +111,7 @@ import io.yupiik.ia.agent.core.shell.slash.CompletionEngine;
 import io.yupiik.ia.agent.core.shell.slash.CompletionSources;
 import io.yupiik.ia.agent.core.shell.slash.ExecutingToolsView;
 import io.yupiik.ia.agent.core.shell.slash.OpendiffCommands;
+import io.yupiik.ia.agent.core.shell.slash.SessionCommands;
 import io.yupiik.ia.agent.core.shell.slash.ShellInputRouting;
 import io.yupiik.ia.agent.core.shell.slash.SlashRegistry;
 import io.yupiik.ia.agent.core.style.ModelStyleService;
@@ -586,7 +587,7 @@ public class TuiCommand implements Runnable {
             }
 
             @Override
-            public List<String> sessions() {
+            public Map<String, String> sessionDescriptions() {
                 ensureSessionsLoaded();
                 return completionCache.sessions();
             }
@@ -1853,6 +1854,7 @@ public class TuiCommand implements Runnable {
         }
         if (event instanceof AgentEvent.TitleChanged changed) {
             if (state.sessionId != null && state.sessionId.equals(changed.sessionId())) {
+                completionCache.refreshSessions();
                 state.title = changed.title();
                 state.dirty = true;
                 // A background session's title is also visible in the active tab strip.
@@ -2069,6 +2071,7 @@ public class TuiCommand implements Runnable {
                 state.toolOverlay = state.toolOverlay.withEntry(state.toolOutputs.get(ordinal));
             }
         } else if (event instanceof AgentEvent.TurnDone || event instanceof AgentEvent.TurnCancelled) {
+            completionCache.refreshSessions();
             // tab icon: the last turn finished (done or cancelled) until a new one starts;
             // a cancellation is not an error, only the end of the current turn
             state.turnCompleted = true;
@@ -4371,13 +4374,7 @@ public class TuiCommand implements Runnable {
         }
         executor.execute(() -> {
             try {
-                // most recent first regardless of the store implementation
-                final var sessions = sessionStore.list().stream()
-                        .sorted(Comparator.comparingLong(SessionStore.SessionInfo::modifiedAt)
-                                .reversed())
-                        .toList();
-                completionCache.sessions(
-                        sessions.stream().map(SessionStore.SessionInfo::id).toList());
+                completionCache.sessions(SessionCommands.sessionDescriptions(sessionStore));
             } catch (final RuntimeException e) {
                 LOG.log(Level.SEVERE, "sessions completion source failed; keeping previous cache", e);
             } finally {
@@ -8250,14 +8247,16 @@ public class TuiCommand implements Runnable {
             final var itemIndex = start + i;
             final var selectedRow = itemIndex == selected;
             final var item = items.get(itemIndex);
+            final var description = suggestion.descriptions().get(item);
+            final var label = description == null ? item : description + " -- " + item;
             final var style = selectedRow ? selectedStyle : textStyle;
             final var marker = selectedRow ? "> " : "  ";
             if (selectedRow) {
-                final var content = marker + item;
+                final var content = marker + label;
                 lines.add(Line.from(Span.styled(
                         content + " ".repeat(Math.max(0, inner.width() - content.length())), style)));
             } else {
-                lines.add(Line.from(Span.styled(marker + item, style)));
+                lines.add(Line.from(Span.styled(marker + label, style)));
             }
         }
         frame.renderWidget(
